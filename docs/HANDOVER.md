@@ -22,7 +22,7 @@ service.
   `venv-py3/`, `models/`).
 
 Read in this order: [`README.md`](../README.md) (contracts) →
-[`docs/adr/`](../docs/adr/README.md) (why) → [`docs/sdd/`](../docs/sdd/)
+[`docs/adr/`](../docs/adr/README.md) (why) → [`docs/sdd/`](sdd/README.md)
 (specs + acceptance records) → [`AGENTS.md`](../AGENTS.md) (rules for coding
 agents).
 
@@ -89,11 +89,28 @@ agents).
 
 | ID | Title | Status |
 |---|---|---|
-| [0001](0001-style-provisioning-proxy.md) | Proxy for installation and model downloads | Accepted, field-fixed |
-| [0002](0002-style-whisper-model-download.md) | `av` 19 breaks transcription; model download reliability | Accepted, root cause reproduced and fix verified |
-| [0003](0003-style-multi-part-videos.md) | Multi-Part videos, bounded transcripts, download integrity | Proposed — **next task** |
+| [0001](sdd/0001-style-provisioning-proxy.md) | Proxy for installation and model downloads | Accepted, field-fixed |
+| [0002](sdd/0002-style-whisper-model-download.md) | `av` 19 breaks transcription; model download reliability | Accepted, root cause reproduced and fix verified |
+| [0003](sdd/0003-style-multi-part-videos.md) | Multi-Part videos, bounded transcripts, download integrity | Proposed — **next task** |
 
-## 7. Release checklist
+## 7. Where to resume
+
+A cold context should be able to start SDD-0003 without re-deriving anything:
+
+1. `git log --oneline` — the last commit is the checkpoint taken while writing
+   this file (`docs consolidated, 37 tests green`).
+2. `npm run check && npm test` — must be 37/37 before touching anything.
+3. Read `docs/sdd/0003-style-multi-part-videos.md` §3 and §4 — those are the
+   behaviour and acceptance criteria to implement; write
+   `test/sdd-multi-part.test.mjs` first and watch it fail.
+4. Implement in `bili.mjs` (`parsePages`), `service.mjs` (`jobDir`,
+   `startTranscription`, the download-length check), `tools.mjs`
+   (`vsp_transcript` page + cursor), `routes.mjs` (`/open`, `/transcribe`),
+   `client.js` (header `分P n/N`).
+5. Update `docs/HANDOVER.md`, `docs/sdd/0003-…` acceptance record,
+   `docs/sdd/README.md`, the README pair and `CHANGELOG.md` in the same commit.
+
+## 8. Release checklist
 
 ```bash
 npm run check     # node --check every JS file
