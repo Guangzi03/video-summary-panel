@@ -1,0 +1,101 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- **Proxy for installation and model downloads** (SDD-0001):
+  `<cacheRoot>/config.json` holds `proxy.url` and `modelEndpoint`; the 状态 page
+  edits the same file with **保存并探测** (save and probe) and **保存并用此代理安装**
+  (save and install). Precedence is `VSP_PROXY` > file > `HTTPS_PROXY`/`HTTP_PROXY`/
+  `ALL_PROXY` > direct. `pip` receives `--proxy`, the worker receives
+  `HF_ENDPOINT` and the proxy variables. Bilibili traffic stays direct.
+- `GET/POST /dsh-bili-summary/proxy-prefs` and `POST /dsh-bili-summary/proxy-test`.
+- `proxy.mjs`: parsing and reason codes, credential masking, precedence,
+  atomic `0600` writes, reachability probe.
+- `test/sdd-proxy.test.mjs`, the executable specification for SDD-0001.
+- `docs/sdd/0001-style-provisioning-proxy.md` with an acceptance record.
+
+- English and Chinese READMEs following the Harness package-reference layout.
+- `docs/adr/` with six architecture decision records.
+- `CONTRIBUTING.md` with the maintenance contract and a verification checklist.
+- `test/contract.test.mjs` — ten offline contract tests over stubbed Bilibili
+  and a stubbed transcription worker; `npm test` and `npm run check` scripts.
+
+### Changed
+
+- Saving a new proxy invalidates the existing virtual environment (a new
+  `venv-py3-<stamp>` directory) so a retry cannot be served from wheels
+  installed before the change. pip timeouts raised to 30 minutes.
+- Install failures now name the proxy state (`已尝试代理 …` / `未配置代理`).
+
+### Fixed
+
+- **Transcription now works with the current `av` release.** `av` 19 changed
+  `av.open()` and faster-whisper 1.2.1 then raised
+  `TypeError: open() got an unexpected keyword argument 'metadata_errors'` on
+  every decode. The transcriber requirement is now
+  `faster-whisper "av<19"`, and an existing environment with `av >= 19` is
+  reported as not ready so provisioning repairs it (SDD-0002).
+- **`probePython()` no longer adopts a path printed by the probe script**; it
+  keeps the interpreter it was given unless the printed path exists.
+- **A long decode no longer looks frozen**: a heartbeat updates the job message
+  every 15 s, and the worker gets an `OMP_NUM_THREADS` budget.
+- **A failing worker spawn names its cause.** If the runtime rejects a long
+  child process's pipes (an io_uring `ERR_INVALID_STATE`), the job now says so
+  and names the `UV_USE_IO_URING=0` escape hatch instead of reporting an
+  opaque failure. The io_uring theory below was **not** confirmed; the
+  `metadata_errors` error had a different root cause (see the `av` entry above).
+
+### Docs
+
+- `docs/HANDOVER.md` — the current-state page to resume work from.
+- `docs/sdd/README.md` — index of specifications; `0003` proposes multi-Part
+  support and bounded transcripts (next task).
+- The contract test no longer shells out to a real `ffmpeg` for the ASR path (a
+  flaky pipe hand-off in the test harness), through a `prepareAudio()` seam.
+- **Proxy probe now actually uses the proxy.** It carries an undici `ProxyAgent`
+  dispatcher; a dead proxy reports `ECONNREFUSED` instead of a false success, and
+  an unresolvable `undici` is reported as a probe failure (SDD-0001 A9).
+- **A started transcription no longer flashes back to the button.** The accepted
+  job is kept until the Host reports a terminal state, polling starts at once,
+  and a `/job` read that returns nothing never clears a running job.
+- **The 状态 page shows an installing state** (`正在安装…` plus the last install
+  log line) instead of flipping between "not installed" and "installing", and
+  disables the proxy controls while an installation runs.
+- A 404/405 from a route this panel knows now says "restart DSH" instead of
+  failing silently, which is what a Host running the previous module generation
+  produces.
+- `status()` now re-probes the provisioned Python, so the panel reports a ready
+  transcription environment after a Host restart.
+- Audio download streams to disk with progress instead of buffering silently.
+
+### Removed
+
+- Dead `/save` and `/diagnostics` routes; summaries are written only through
+  `vsp_save_summary`.
+
+## [0.1.0] - 2026-10-22
+
+### Added
+
+- Right-Sidebar tab **B站总结** (`sidebar.right.pane.tab`), rendered through the
+  `bili-video-summary-panel` tab type, with a guide-page entry.
+- Link handling for BV ids, `av` ids, `bilibili.com` URLs and `b23.tv` short
+  links; `Ctrl+V` opens a pasted link.
+- Transcription pipeline: uploader subtitles first, otherwise DASH audio
+  download, `ffmpeg` (or `mediabunny`) conversion to 16 kHz mono, and local
+  `faster-whisper` with automatic environment provisioning (venv, then
+  micromamba).
+- Panel pages: summary, transcript with embedded official player, questions per
+  line, history, and environment status.
+- Markdown export with timestamp links, via the File System Access API.
+- Host web routes `/dsh-bili-summary/{status,open,history,transcribe,job,notes,reveal,export}`.
+- Agent tools `vsp_status`, `vsp_transcript`, `vsp_save_summary`, `vsp_ask`.
+- Per-video cache under `~/.dsh/bili-summary-panel` with atomic JSON writes and
+  a six-hour metadata trust window; optional `cookies.txt` for login-gated
+  content.

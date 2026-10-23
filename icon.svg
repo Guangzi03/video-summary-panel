@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Bilibili summary">
+  <rect x="4" y="10" width="56" height="44" rx="12" fill="#00A1D6"/>
+  <rect x="12" y="18" width="40" height="28" rx="7" fill="#fff" opacity=".92"/>
+  <path d="M24 26l12 6-12 6z" fill="#00A1D6"/>
+  <path d="M18 6l8 6M46 6l-8 6" stroke="#00A1D6" stroke-width="4" stroke-linecap="round" fill="none"/>
+  <rect x="34" y="38" width="12" height="3" rx="1.5" fill="#00A1D6"/>
+</svg>

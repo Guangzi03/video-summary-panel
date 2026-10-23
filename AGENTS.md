@@ -1,0 +1,106 @@
+# AGENTS.md
+
+Instructions for coding agents working on `bili-video-summary-panel`, a
+DeepSeek Harness plugin installed into a user's **web** profile.
+
+**Start here when the context is cold:** read
+[`docs/HANDOVER.md`](docs/HANDOVER.md) — it holds the environment facts, the
+status of every feature, the open work in priority order, the known traps, and
+the SDD index. Do not trust an older summary of state over that file, and keep
+it current (see the Documentation contract).
+
+## What this is
+
+A right-Sidebar tab (**B站总结**) that turns a Bilibili link into a timed
+transcript and an agent-written summary, plus four `vsp_*` tools over the same
+Host service. Read `README.md` for the route, cache and tool contracts, and
+`docs/adr/README.md` for why it is shaped this way.
+
+## Non-negotiable rules
+
+1. **One implementation per operation.** It lives as a `Service` method in
+   `service.mjs`. The panel gets a route in `routes.mjs`; the agent gets a tool
+   in `tools.mjs`. Never duplicate pipeline logic in the browser.
+2. **No session events and no remote methods.** A profile-installed bundle
+   cannot append new session event types (breaks Session reopen) or register
+   Remote namespaces (needs the monorepo build). Use `ctx.webServer` routes.
+3. **Theme tokens only** in `client.js` (`--dsw-alias-*`). Do not import
+   `@deepseek-ai/dsh-client-ui-*` or any Harness Client package. No literal
+   colours outside `icon.svg`.
+4. **Effects own registrations.** Stylesheets, the tab type and slot bodies are
+   created inside `ctx.effect()` and removed by its cleanup.
+5. **Agent writes summaries.** Summaries enter storage only through
+   `vsp_save_summary`. Do not add a route that writes one, and do not answer
+   questions from the Host (`vsp_ask` returns a grounded prompt).
+6. **Keep the worker in sync.** `transcribe-source.mjs` embeds `transcribe.py`;
+   edit one, copy to the other.
+7. **The proxy reaches installs only.** Proxy settings live in
+   `<cacheRoot>/config.json` (SDD-0001) and may reach `pip` and the worker
+   environment. They must never reach Bilibili traffic, and no global dispatcher
+   may be installed.
+
+## Verify before reporting done
+
+```bash
+npm run check                 # node --check on every JS file
+npm test                      # offline tests (37 today: 12 contract + 25 SDD)
+```
+
+For Host changes, reinstall the bundle and check, without paging the Plugin
+Manager: `cordis_inspect_query` client `Slots.listSubTree` on
+`sidebar.right.pane.tab` (expect key `bili-video-summary-panel`), host
+`Tool.listTools` (expect `vsp_status`, `vsp_transcript`, `vsp_save_summary`,
+`vsp_ask`), and `curl http://127.0.0.1:3080/dsh-bili-summary/status`.
+
+## Things that bite
+
+- `av` 19 breaks faster-whisper 1.2.1 (`metadata_errors`); the requirement is
+  pinned in `DEFAULT_PIP_PACKAGE` and `status()` must keep rejecting `av >= 19`.
+- `~/.cache` is not writable on this machine; the worker's HuggingFace state
+  lives under the cache root (`HF_HOME`, `HF_HUB_CACHE`) for that reason.
+- `fetch` against `files.pythonhosted.org` can be very slow here; provisioning
+  may stall on network, not on a bug. Configure the install proxy
+  (`<cacheRoot>/config.json`, SDD-0001) or point `VSP_PYTHON` at an existing
+  interpreter with `faster_whisper`.
+- A running Host keeps the module generation it booted with: editing `routes.mjs`
+  or `service.mjs` on disk changes nothing until the Host reloads. Never trust a
+  404 from a route you just added as proof of a bug — check whether other routes
+  from the same generation answer first.
+- The Bilibili audio stream often needs login. `cookies.txt` (Netscape format)
+  in the cache root fixes it; error messages must name that path.
+- Normalise and sort chapters only in `saveSummary()`; tool and route callers
+  both go through it.
+- Chinese UI strings live in the `COPY` table in `client.js`; keep the `zh` and
+  `en` entries parallel.
+- Do not delete anything under `~/.dsh/bili-summary-panel` that you did not
+  create, and clear your own test videos from it afterwards.
+
+## Specification-driven flow
+
+For a feature, not a bug fix:
+
+1. **Spec** — `docs/sdd/NNNN-style-<slug>.md`: problem, goals/non-goals,
+   behaviour, acceptance criteria with IDs, risks, traceability; add a row to
+   `docs/sdd/README.md`.
+2. **Executable spec** — `test/sdd-<slug>.test.mjs`, one test per criterion,
+   using the `A1`, `A2`… labels. Run it and confirm it fails for the right reason.
+3. **Implement** until the spec passes; correct the spec only where it was
+   demonstrably wrong, and record that in the acceptance record.
+4. **Accept** — append an acceptance record to the spec: statuses, the command
+   output summary, and what remains manually unverified.
+5. **Document** — README pair, CHANGELOG, ADR if a principle changed.
+
+## Documentation contract
+
+Every user-visible change updates, in the same commit:
+
+- `docs/HANDOVER.md` — status table, environment facts, open work, and the
+  verification paragraph; this is the file a fresh context reads first;
+- `README.md` **and** `README.zh.md` — same sections and anchors in both;
+- `CHANGELOG.md` under `[Unreleased]`;
+- a new ADR when a principle in `docs/adr/` changes (never edit an accepted ADR
+  in place; supersede it);
+- `docs/sdd/` — a specification before implementation, its acceptance record
+  after, for any new feature (see the flow above), and one row in its
+  [`README.md`](docs/sdd/README.md) index;
+- the "not yet verified" paragraph in the README dev note, so it stays honest.

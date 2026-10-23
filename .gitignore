@@ -1,0 +1,7 @@
+.npmcache/
+.npmchk/
+.verify/
+.repro/
+.testdata/
+.vendor/
+node_modules/

@@ -1,0 +1,6 @@
+- insert:
+    - id: bili-video-summary-panel
+      name: bili-video-summary-panel
+      config:
+        model: small
+        language: zh
