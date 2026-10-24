@@ -56,8 +56,11 @@ Both must pass. If your change touches the transcript pipeline, add a case to
 
 ## After you change the package
 
-Reinstalling the bundle is required for the Host half (a new module
-generation); a browser reload picks up a new `client.js`.
+A running Host keeps the module generation it booted with. For any change to
+`service.mjs`, `tools.mjs`, `routes.mjs` or `index.mjs` you must **toggle the
+bundle row (disable/enable) and restart DSH** — re-reading the files is not
+enough, and a green `npm test` does not mean the running server changed. A
+`client.js` change additionally needs a browser reload.
 
 ```bash
 # in the Harness profile
@@ -69,7 +72,10 @@ Then confirm, with the read-only inspector:
 - `cordis_inspect_query` → client `Slots.listSubTree` root
   `sidebar.right.pane.tab` lists `bili-video-summary-panel`;
 - host `Tool.listTools` lists all four `vsp_*` tools;
-- `curl http://127.0.0.1:3080/dsh-bili-summary/status` answers `ok: true`.
+- `curl http://127.0.0.1:3080/dsh-bili-summary/status` answers `ok: true`;
+- `curl 'http://127.0.0.1:3080/dsh-bili-summary/transcript?videoId=BV1ZRbe6eENh_p8'`
+  answers `200` with `page: 8` — this route only exists in a current
+  generation, so a 404 means the restart did not take.
 
 ## Versioning
 

@@ -181,7 +181,7 @@ All routes are exact matches under `/dsh-bili-summary` and answer JSON. A failur
 
 | Route | Method | Input | Result |
 |---|---|---|---|
-| `/status` | GET | — | `pythonReady`, `pythonVersion`, `provisioning`, `provisionLog`, `ffmpeg`, `model`, `cacheRoot`, `cookies` |
+| `/status` | GET | `?input=` (optional) | `pythonReady`, `pythonVersion`, `provisioning`, `provisionLog`, `ffmpeg`, `model`, `cacheRoot`, `cookies`; with `input`, also `videoId`, `title`, `page`, `pages`, `totalPages`, `transcribedPages` |
 | `/open` | POST | `{ input, page? }` | `{ meta, transcript, summary, notes }`; `meta` carries `pages`, `page`, `pageTitle`, `pageDuration` |
 | `/history` | GET | — | `{ videos: [{ videoId, title, owner, cover, duration, updatedAt }] }` |
 | `/transcribe` | POST | `{ input, page?, force? }` | `{ job }` (a settled snapshot when the transcript was cached) |
@@ -258,7 +258,7 @@ The prompt prefix is unchanged, so no cache invalidation is introduced.
 
 | Tool | Parameters | Result |
 |---|---|---|
-| `vsp_status()` | — | JSON: provisioning readiness, model, cache root |
+| `vsp_status(input?)` | optional video reference | JSON: provisioning readiness, model, cache root; with `input`, also the Part list and which Parts are already transcribed |
 | `vsp_transcript(input, page?, transcribe?, start?, end?, maxCues?)` | video reference, the Part to read, the transcript-when-missing flag, a time window, and a cue bound (default 400, cap 2000) | Markdown text: title and owner, a `Part n/N «title» · 本 P … · 全集 …` line, the Part list, Bilibili chapters, `[mm:ss] text` cues, and `nextStart: <seconds>` when more remain |
 | `vsp_save_summary(input, overview, points?, chapters?)` | overview required; chapters are `{ start, title, summary? }` with `additionalProperties: false` | JSON: `{ ok, videoId, title, chapters, points }` |
 | `vsp_ask(input, question, quote?, start?, end?)` | question required; optional selected line and window | Markdown text: a grounded prompt built from the transcript window |
@@ -302,7 +302,7 @@ These are current constraints, not a backlog.
 <details>
 <summary>Maintainer's working context — click to expand</summary>
 
-This note is not authoritative; [`docs/HANDOVER.md`](docs/HANDOVER.md) is the current-state page. Verification so far: `npm test` (79 offline tests — 12 contract + 67 SDD, covering proxy precedence and masking, the probe travelling through the proxy, worker env isolation, the `av` readiness gate, the transcript pipeline, Part disclosure, bounded transcript payloads, the download-length guard, Part identity across every panel-to-Host round trip, lossless tool output against the Harness's own validator, and chapter-time precision), a real `faster-whisper` transcription of a 12-minute Bilibili video (88 cues, `BV1ZRbe6eENh`), a real summary written back through `vsp_save_summary` (10 chapters, 13 points, every chapter within ±3 s of a real cue), `ffmpeg` conversion, and a live proxy-precedence check. Not yet verified: the rendered panel in a browser (including the Part selector), an install through a live proxy, and a 20–40 minute multi-Part video end to end.
+This note is not authoritative; [`docs/HANDOVER.md`](docs/HANDOVER.md) is the current-state page. Verification so far: `npm test` (79 offline tests — 12 contract + 67 SDD, covering proxy precedence and masking, the probe travelling through the proxy, worker env isolation, the `av` readiness gate, the transcript pipeline, Part disclosure, bounded transcript payloads, the download-length guard, Part identity across every panel-to-Host round trip, lossless tool output against the Harness's own validator, and chapter-time precision), real `faster-whisper` transcription of two Bilibili videos (88 cues of a 12-minute Part, and **176 cues of a 27-minute Part** at 99.9 % coverage, `BV1ZRbe6eENh` P1 and P9), a real summary written back through `vsp_save_summary`, `ffmpeg` conversion, a live proxy-precedence check, and a live Host serving the Part-aware `/transcript` route with no `undefined` keys. **Not yet verified:** the rendered panel in a browser (including the Part selector), an install through a live proxy, and an agent-written summary produced end to end after the SDD-0005 fix.
 
 Two places where the implementation disagreed with an earlier description, corrected before this document was written: a dead `/save` route and a `/diagnostics` route were removed (summaries are written only through `vsp_save_summary`), and `status()` now re-probes the provisioned Python so readiness survives a Host restart.
 

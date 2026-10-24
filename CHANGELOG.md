@@ -41,9 +41,9 @@ All notable changes to this project are documented here. The format follows
 - `docs/sdd/0001-style-provisioning-proxy.md` with an acceptance record.
 
 - English and Chinese READMEs following the Harness package-reference layout.
-- `docs/adr/` with six architecture decision records.
+- `docs/adr/` with eight architecture decision records.
 - `CONTRIBUTING.md` with the maintenance contract and a verification checklist.
-- `test/contract.test.mjs` — ten offline contract tests over stubbed Bilibili
+- `test/contract.test.mjs` — twelve offline contract tests over stubbed Bilibili
   and a stubbed transcription worker; `npm test` and `npm run check` scripts.
 
 ### Changed

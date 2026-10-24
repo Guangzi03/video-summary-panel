@@ -174,7 +174,7 @@ dsh plugin --profile web add link:/绝对路径/video-summary-panel
 
 | 路由 | 方法 | 输入 | 结果 |
 |---|---|---|---|
-| `/status` | GET | — | `pythonReady`、`pythonVersion`、`provisioning`、`provisionLog`、`ffmpeg`、`model`、`cacheRoot`、`cookies` |
+| `/status` | GET | `?input=`（可选） | `pythonReady`、`pythonVersion`、`provisioning`、`provisionLog`、`ffmpeg`、`model`、`cacheRoot`、`cookies`；带 `input` 时另返回 `videoId`、`title`、`page`、`pages`、`totalPages`、`transcribedPages` |
 | `/open` | POST | `{ input, page? }` | `{ meta, transcript, summary, notes }`；`meta` 带 `pages`、`page`、`pageTitle`、`pageDuration` |
 | `/history` | GET | — | `{ videos: [{ videoId, title, owner, cover, duration, updatedAt }] }` |
 | `/transcribe` | POST | `{ input, page?, force? }` | `{ job }`（已有缓存字幕稿时直接返回已结束的快照） |
@@ -251,7 +251,7 @@ dsh plugin --profile web add link:/绝对路径/video-summary-panel
 
 | 工具 | 参数 | 结果 |
 |---|---|---|
-| `vsp_status()` | — | JSON：环境是否就绪、模型、缓存根目录 |
+| `vsp_status(input?)` | 可选的视频引用 | JSON：环境是否就绪、模型、缓存根目录；带 `input` 时另返回分 P 列表与已转写的分 P |
 | `vsp_transcript(input, page?, transcribe?, start?, end?, maxCues?)` | 视频引用、要读取的分 P、"缺失即转写"开关、时间窗、字幕条数上限（默认 400，最多 2000） | Markdown 文本：标题与 UP 主、`Part n/N «标题» · 本 P … · 全集 …` 行、分 P 列表、B站 章节、`[mm:ss] 文本` 字幕行，以及仍有余量时的 `nextStart: <秒>` |
 | `vsp_save_summary(input, overview, points?, chapters?)` | `overview` 必填；章节为 `{ start, title, summary? }`，且 `additionalProperties: false` | JSON：`{ ok, videoId, title, chapters, points }` |
 | `vsp_ask(input, question, quote?, start?, end?)` | `question` 必填；可选选中句与时间窗 | Markdown 文本：由该段字幕构造的有据提示词 |
@@ -295,7 +295,7 @@ dsh plugin --profile web add link:/绝对路径/video-summary-panel
 <details>
 <summary>维护者的工作上下文——点击展开</summary>
 
-本开发备注不具权威性；当前状态以 [`docs/HANDOVER.md`](docs/HANDOVER.md) 为准。目前的验证：`npm test`（79 项离线测试，12 契约 + 67 SDD，覆盖代理优先级与打码、探测确实经代理、worker 环境隔离、`av` 就绪判定、字幕流水线、分P 披露、字幕返回限流、下载完整性校验、面板与 Host 之间每一处分P 身份往返、以 Harness 自带校验判定的工具输出无损性，以及章节时间精度），一次真实的 12 分钟 B站 视频转写（88 条字幕，`BV1ZRbe6eENh`），一次真实的 `vsp_save_summary` 写回（10 章、13 条要点，全部章节落在真实字幕 ±3 秒内），`ffmpeg` 转换，以及代理文件优先级实测。尚未验证：浏览器中面板的实际外观（含分P 选择器）、经真实代理完成一次安装，以及一条 20–40 分钟多 P 视频的完整流程。
+本开发备注不具权威性；当前状态以 [`docs/HANDOVER.md`](docs/HANDOVER.md) 为准。目前的验证：`npm test`（79 项离线测试，12 契约 + 67 SDD，覆盖代理优先级与打码、探测确实经代理、worker 环境隔离、`av` 就绪判定、字幕流水线、分P 披露、字幕返回限流、下载完整性校验、面板与 Host 之间每一处分P 身份往返、以 Harness 自带校验判定的工具输出无损性，以及章节时间精度），两次真实的 B站 视频转写（12 分钟那 P 的 88 条字幕，以及 **27 分钟那 P 的 176 条字幕、覆盖率 99.9%**，`BV1ZRbe6eENh` 的 P1 与 P9），一次真实的 `vsp_save_summary` 写回，`ffmpeg` 转换，代理文件优先级实测，以及运行中的 Host 正常提供分 P 感知的 `/transcript` 路由且返回中不含 `undefined` 键。**尚未验证：** 浏览器中面板的实际外观（含分P 选择器）、经真实代理完成一次安装，以及 SDD-0005 修复后由 Agent 端到端写出的一次总结。
 
 写这份文档前修正了两处实现与早先描述不符的地方：删掉了形同虚设的 `/save` 路由与 `/diagnostics` 路由（总结只经 `vsp_save_summary` 写入）；`status()` 现在会重新探测已准备好的 Python，使就绪状态在 Host 重启后依然正确。
 

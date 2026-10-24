@@ -1,8 +1,8 @@
 # Handover — current state of `bili-video-summary-panel`
 
-*Last updated: 2026-10-24 (SDD-0005 implemented: tool payloads are lossless JSON). This file is the single source
-of truth for "where things stand". Read it first when resuming work with a cold
-context, then follow the pointers.*
+*Last updated: 2026-10-24 (after the DSH restart that activated SDD-0005 and
+SDD-0006). This file is the single source of truth for "where things stand".
+Read it first when resuming work with a cold context, then follow the pointers.*
 
 ## 1. What this project is
 
@@ -36,8 +36,14 @@ agents).
 | Transcriber venv | `~/.dsh/bili-summary-panel/venv-py3`: **av 18.1.0 + faster-whisper 1.2.1** (rebuilt 2026-10-23 with the `av<19` pin) |
 | `~/.cache` | **not writable** — every worker write must stay under the cache root (`HF_HOME`, `HF_HUB_CACHE`) |
 | PyPI download speed | often slow/interrupted; user has a proxy configured in `config.json` (`http://127.0.0.1:7897`) |
-| Running Host | serves the **current** routes (`/dsh-bili-summary/proxy-prefs` → 200), so the io_uring-era generation is gone |
-| Live test video | `BV1ZRbe6eENh` — 13-Part course; **P1 (746 s)**, **P8 (247 s, 31 cues)** and **P12 (443 s, 50 cues)** are transcribed and cached; P1 and P8 have summaries |
+| Running Host | **current generation, verified 2026-10-24 after a restart**: `/transcript` answers 200, `/status?input=…` returns `totalPages: 13` and `transcribedPages: [1, 8, 9, 12]`, and the payload carries **no `undefined` keys** |
+| Live test video | `BV1ZRbe6eENh` — 13-Part course (total 8563 s). Cached: **P1** (746 s, 88 cues, summary), **P8** (247 s, 31 cues, summary with corrected chapter times), **P9** (1654 s, 176 cues, no summary), **P12** (443 s, 50 cues, no summary) |
+
+Which Parts are transcribed can be read without the panel:
+
+```bash
+curl -s 'http://127.0.0.1:3080/dsh-bili-summary/status?input=BV1ZRbe6eENh'
+```
 
 ## 3. Status of every feature
 
@@ -45,65 +51,68 @@ agents).
 |---|---|---|
 | Right-Sidebar tab, five pages, player sync | shipped; **browser appearance never verified** | README |
 | Bilibili metadata, subtitles, chapters | shipped | `bili.mjs`, contract tests |
-| Local transcription (faster-whisper) | shipped; **real end-to-end run succeeded** on 2026-10-23 (tone clip: load ≈ 10 s, decode OK; real video `BV1ZRbe6eENh` produced 88 cues) | SDD-0002 |
-| Agent-written summaries | shipped, verified on `BV1ZRbe6eENh` (10 chapters, 13 points) | SDD-0005 evidence |
-| Export Markdown, notes, history | shipped | contract tests |
-| Install proxy | shipped, routes live; **probe verified through a real proxy only by unit test** | SDD-0001 |
-| `av` 19 fix + self-repair | shipped and **verified on this machine** | SDD-0002 |
-| Multi-Part videos | **shipped**: every surface states `Part n/N`, `page` selects a Part, each Part caches as `BV…_p<N>` | SDD-0003 (accepted) |
-| Part identity round trips | **fixed** (field bug: picking P12 then 开始转写 snapped back to P1 and looked dead). Every reference the panel sends carries the Part; the service also resolves a `_p<N>` suffix | SDD-0004 (accepted) |
+| Local transcription (faster-whisper) | shipped and **verified on real 27-minute audio**: P9 produced 176 cues at `source: asr` covering 99.9 % of the Part, with the prepared WAV measuring 1653.1 s against a 1654 s `pageDuration` | SDD-0002, SDD-0003 G4 |
+| Multi-Part videos | **shipped and exercised on real data**: four Parts of one course are cached independently (`BV…`, `_p8`, `_p9`, `_p12`) and `/status` reports them | SDD-0003, SDD-0004 |
+| Part identity round trips | **fixed** (field bug: picking P12 then 开始转写 snapped back to P1 and looked dead) | SDD-0004 |
+| Agent-written summaries | shipped; written for P1 (10 chapters) and P8 (5 chapters). **Only P8's chapter times were hand-corrected** after SDD-0006 — P1's stored summary still has rounded starts | SDD-0005, SDD-0006 |
+| Chapter time precision | **fixed**: `saveSummary` keeps cue precision (`186.12`, not `186`) | SDD-0006 |
+| Tool payloads are lossless JSON | **fixed and live**: `jsonSafe()` wraps every tool body; live `/transcript` returns no `undefined` keys | SDD-0005, ADR-0008 |
 | `vsp_transcript` oversize payload | **fixed**: ≤ `maxCues` (default 400, cap 2000) with a `nextStart` cursor | SDD-0003 G3 / A4 |
-| Tool payloads are lossless JSON | **fixed** (field bug: every `vsp_transcript` call failed with `value is not lossless JSON`; `nextStart`/`note` were keys set to `undefined`). Every tool body now returns `jsonSafe(...)`, which also normalises `-0`, sparse arrays and `BigInt`; `transcriptText` omits absent fields | SDD-0005 (accepted) |
-| Download length guard | **shipped**: a WAV under 95 % of the Part fails the job and deletes both artefacts | SDD-0003 G4 / A6 |
-| Chapter time precision | **fixed**: `saveSummary` no longer rounds to whole seconds, so a chapter start still equals the cue it describes (`186.12`, not `186`). Summaries already on disk keep rounded starts until re-saved | SDD-0006 (accepted) |
+| Download length guard | **shipped and exercised on real audio** | SDD-0003 G4 / A6 |
+| Export Markdown, notes, history | shipped | contract tests |
+| Install proxy | shipped, routes live; **probe verified only by unit test** — no install has run through the live proxy yet | SDD-0001 |
+| `av` 19 fix + self-repair | shipped and **verified on this machine** | SDD-0002 |
 
 ## 4. Open work, in priority order
 
-1. **Manual, user-owned — the one big gap.** Run a real 20–40 minute video (ideally
-   multi-Part) end to end: transcription through a real worker, the panel's Part
-   selector in both themes, and a live proxy install. Everything shipped since
-   SDD-0003 is proven offline only.
-2. **SDD-0003 follow-ups, none blocking:** the `Parts:` line assumes `pages[].part`
-   may start with `P<n>` and strips the duplicate; confirm against a real
-   response. Consider a "transcribe all Parts" action (explicit non-goal N1, needs
-   its own spec).
-3. **ADR for Part identity.** `cacheKey` (`BV` for P1, `BV…_p<N>` otherwise) is a
-   durable storage decision living only in SDD-0003 §3.2. Worth an ADR when a
-   third storage rule appears.
-
-## 4b. The lossless-JSON trap (SDD-0005)
-
-A tool body's return value is validated by the Harness with `snapshotJsonValue`
-(`dsh-tools` `createSuccessResult`): an own property whose value is `undefined`
-fails the **whole** call, while `JSON.stringify` drops the key silently — so the
-cached file looks valid and only the tool call dies. Never return a raw service
-object from a tool: `jsonSafe()` in `tools.mjs` wraps every `execute`, and a
-service field that may be absent must be **omitted** (`...(cond ? {x} : {})`),
-not set to `undefined`. A running Host does not pick up a `tools.mjs` edit
-until it restarts.
+1. **Manual, user-owned — the real remaining gap.**
+   - look at the panel in a browser (both themes, the 分P selector);
+   - complete one install through the live proxy (`127.0.0.1:7897`);
+   - run **让 Agent 总结** once end to end now that `vsp_transcript` works again.
+2. **P1's stored summary still has rounded chapter starts** (`0, 300, …`): it was
+   written before SDD-0006. Re-run the agent, or apply the same correction P8
+   received. No code migrates old summaries (SDD-0006 §5) — P8 was fixed by hand.
+3. **`hasSummary` never appears in `index.json`.** `saveSummary()` writes the flag,
+   but any later `open()` re-upserts a `historyEntry` without it, so the history
+   list cannot tell which Parts have a summary. Cosmetic today (the panel reads
+   `summary.json` directly); worth a small spec if history ever needs it.
+4. **SDD-0003 follow-ups, none blocking:** the `Parts:` line assumes
+   `pages[].part` may start with `P<n>` and strips the duplicate; consider a
+   "transcribe all Parts" action (explicit non-goal N1, needs its own spec).
+5. **ADR for Part identity.** `cacheKey` (`BV` for P1, `BV…_p<N>` otherwise) is a
+   durable storage rule living only in SDD-0003 §3.2. Worth an ADR when a third
+   storage rule appears.
 
 ## 5. Known-traps checklist (each one has cost time before)
 
-- Editing a `routes.mjs`/`service.mjs` on disk changes nothing until the Host
-  reloads. Never read a 404 on a new route as a bug before checking whether an
-  old route from the same generation answers.
+- **A running Host keeps the module generation it booted with.** Editing
+  `routes.mjs`/`service.mjs`/`tools.mjs` changes nothing until DSH restarts.
+  Never read a 404 on a new route as a bug before checking whether an old route
+  from the same generation answers. Verify a generation with
+  `/dsh-bili-summary/transcript` (added in SDD-0003): a 404 means an old Host.
+- **Tool output is a wire format (ADR-0008).** The Harness validates a tool body
+  with `snapshotJsonValue`: an own property holding `undefined` fails the whole
+  call, while `JSON.stringify` drops it — so a cached file and a route can look
+  fine while `vsp_transcript` dies with `value is not lossless JSON`. Every body
+  is wrapped in `jsonSafe()`; an absent value must be an absent key.
+- **`meta.videoId` is a container identity, not a reference.** `BV…_p12` must not
+  be handed back to mean "P1" (SDD-0004). Build references with
+  `partRef`/`referenceFor` in the panel, or pass an explicit `page`. The service
+  also reads the `_p<N>` suffix, but do not rely on that alone.
+- **Never round a chapter start to whole seconds** (SDD-0006). It must stay equal
+  to the cue start it describes; `normalizeStart()` only trims float noise.
+- **A BV id is `BV` + exactly 10 characters.** `parseBiliId` truncates a longer
+  id, so a test fixture with 11+ characters silently becomes a different video:
+  cache lookups miss every time and a cache test passes for the wrong reason.
 - The sandbox blocks writes under `~/.dsh`; use `danger-full-access` for the
-  cache and say why in the justification.
+  cache and say why in the justification. The cache root is **not** a read-only
+  mount — an earlier agent reported it as such and was wrong.
 - `probePython()` must never trust a path printed by the probe script (fixed,
   A9); keep that property when touching `python.mjs`.
 - `av >= 19` must keep being rejected by `status()`; the requirement lives in
   `DEFAULT_PIP_PACKAGE`.
 - The worker is single-flight; a second request queues.
-- **`meta.videoId` is a container identity, not a reference.** `BV…_p12` handed
-  back to an older `/open` meant P1 (SDD-0004). Build references with
-  `partRef`/`referenceFor` in the panel, or pass an explicit `page`. The service
-  now also reads the `_p<N>` suffix, but never rely on that alone.
-- **A BV id is `BV` + exactly 10 characters.** `parseBiliId` truncates a longer
-  id, so a test fixture with 11+ characters silently becomes a different video:
-  cache lookups miss every time and a cache test passes for the wrong reason.
-  `sdd-multi-part.test.mjs` asserts its own fixture for this reason.
-- Do not delete cache entries you did not create; clear your own test videos
-  afterwards (`BV1GJ411x7h7` is a test entry that may be removed).
+- Do not delete cache entries you did not create.
 
 ## 6. SDD index
 
@@ -111,7 +120,7 @@ until it restarts.
 |---|---|---|
 | [0001](sdd/0001-style-provisioning-proxy.md) | Proxy for installation and model downloads | Accepted, field-fixed |
 | [0002](sdd/0002-style-whisper-model-download.md) | `av` 19 breaks transcription; model download reliability | Accepted, root cause reproduced and fix verified |
-| [0003](sdd/0003-style-multi-part-videos.md) | Multi-Part videos, bounded transcripts, download integrity | Accepted, 16 executable criteria green |
+| [0003](sdd/0003-style-multi-part-videos.md) | Multi-Part videos, bounded transcripts, download integrity | Accepted, 16 criteria green |
 | [0004](sdd/0004-style-part-identity-round-trip.md) | Part identity survives every round trip | Accepted, field bug fixed, 7 criteria green |
 | [0005](sdd/0005-style-lossless-tool-output.md) | Tool payloads are lossless JSON | Accepted, field bug fixed, 9 criteria green |
 | [0006](sdd/0006-style-chapter-time-precision.md) | Chapter times keep the transcript's precision | Accepted, 6 criteria green |
@@ -120,16 +129,22 @@ until it restarts.
 
 A cold context should be able to start without re-deriving anything:
 
-1. `git log --oneline` — SDD-0003 is committed; `git status` must be clean.
+1. `git log --oneline` — the last commit is SDD-0006; `git status` must be clean.
 2. `npm run check && npm test` — must be **79/79** before touching anything
    (12 contract + 67 SDD across SDD-0001..0006).
-3. Pick work from §4. The code is read in this order: `service.mjs`
-   (`open`, `transcriptText`, `runJob`), then `bili.mjs` (`parsePages`,
-   `cacheKey`), then `tools.mjs`/`routes.mjs` (both go through `transcriptText`),
-   then `client.js` (`partLabel`, `switchPart`).
-4. For a new feature, write `test/sdd-<slug>.test.mjs` first and watch it fail.
-5. Update `docs/HANDOVER.md`, the SDD acceptance record, `docs/sdd/README.md`,
-   the README pair and `CHANGELOG.md` in the same commit.
+3. Confirm the live Host is current:
+   `curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:3080/dsh-bili-summary/transcript?videoId=BV1ZRbe6eENh_p8'`
+   must print `200`.
+4. Pick work from §4. Code reading order: `service.mjs` (`open`,
+   `transcriptText`, `runJob`, `saveSummary`), then `bili.mjs` (`parsePages`,
+   `cacheKey`, `pageFromCacheKey`), then `tools.mjs`/`routes.mjs` (both go
+   through `transcriptText`), then `client.js` (`partRef`, `referenceFor`,
+   `switchPart`).
+5. For a feature or a field defect, write `test/sdd-<slug>.test.mjs` first and
+   watch it fail for the right reason.
+6. Update `docs/HANDOVER.md`, the SDD acceptance record, `docs/sdd/README.md`,
+   the README pair, `CHANGELOG.md` and (if a principle changed) an ADR in the
+   same commit.
 
 ## 8. Release checklist
 
@@ -138,8 +153,9 @@ npm run check     # node --check every JS file
 npm test          # 79 offline tests today (12 contract + 67 SDD)
 ```
 
-Then reinstall the bundle, toggle the row, and confirm with
+Then reinstall the bundle, toggle the row, restart DSH, and confirm with
 `cordis_inspect_query` that `sidebar.right.pane.tab` still has
 `bili-video-summary-panel` and that `Tool.listTools` lists the four `vsp_*`
-tools; `curl http://127.0.0.1:3080/dsh-bili-summary/status` must answer
-`ok: true`.
+tools;
+`curl 'http://127.0.0.1:3080/dsh-bili-summary/transcript?videoId=BV1ZRbe6eENh_p8'`
+must answer `200` with `page: 8`.
