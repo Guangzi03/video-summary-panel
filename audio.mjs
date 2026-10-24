@@ -185,3 +185,44 @@ export async function cleanDir(dir) {
     /* ignore */
   }
 }
+
+/**
+ * Length of a PCM WAV in seconds, read from its own header (SDD-0003 §3.4).
+ * Returns 0 for anything that is not a readable RIFF/WAVE file, which the
+ * caller treats as "could not verify" rather than "truncated".
+ * @param {string} path
+ * @returns {Promise<number>}
+ */
+export async function wavDuration(path) {
+  const { open } = await import('node:fs/promises');
+  let handle;
+  try {
+    handle = await open(path, 'r');
+    const header = Buffer.alloc(44);
+    const { bytesRead } = await handle.read(header, 0, 44, 0);
+    if (bytesRead < 44) return 0;
+    if (header.toString('ascii', 0, 4) !== 'RIFF' || header.toString('ascii', 8, 12) !== 'WAVE') return 0;
+    const byteRate = header.readUInt32LE(28);
+    // Walk the chunk list instead of trusting a fixed 44-byte header: ffmpeg
+    // inserts `LIST` chunks that push `data` further out.
+    let offset = 12;
+    const size = (await handle.stat()).size;
+    while (offset + 8 <= size) {
+      const id = Buffer.alloc(4);
+      const length = Buffer.alloc(4);
+      await handle.read(id, 0, 4, offset);
+      await handle.read(length, 0, 4, offset + 4);
+      const chunkSize = length.readUInt32LE(0);
+      if (id.toString('ascii') === 'data') {
+        const dataBytes = chunkSize === 0xffffffff ? size - offset - 8 : Math.min(chunkSize, size - offset - 8);
+        return byteRate ? dataBytes / byteRate : 0;
+      }
+      offset += 8 + chunkSize + (chunkSize % 2);
+    }
+    return 0;
+  } catch {
+    return 0;
+  } finally {
+    await handle?.close().catch(() => {});
+  }
+}

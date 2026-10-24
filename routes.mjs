@@ -46,11 +46,16 @@ export function registerRoutes(ctx, service) {
     );
   };
 
-  route('/status', async (req, res) => json(res, 200, { ok: true, ...(await service.status()) }));
+  route('/status', async (req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1');
+    const input = url.searchParams.get('input') || undefined;
+    json(res, 200, { ok: true, ...(await service.status({ input })) });
+  });
 
   route('/open', async (req, res) => {
     const body = await readJsonBody(req);
-    const video = await service.open(body.input);
+    // `page` selects the Part (SDD-0003 §3.3); without it the link's ?p= decides.
+    const video = await service.open(body.input, { page: Number(body.page) || undefined });
     json(res, 200, { ok: true, ...video });
   });
 
@@ -61,7 +66,10 @@ export function registerRoutes(ctx, service) {
 
   route('/transcribe', async (req, res) => {
     const body = await readJsonBody(req);
-    const job = await service.startTranscription(body.input, { force: Boolean(body.force) });
+    const job = await service.startTranscription(body.input, {
+      force: Boolean(body.force),
+      page: Number(body.page) || undefined,
+    });
     json(res, 200, { ok: true, job });
   });
 
@@ -69,6 +77,16 @@ export function registerRoutes(ctx, service) {
     const url = new URL(req.url, 'http://127.0.0.1');
     const job = service.jobByVideo(url.searchParams.get('videoId') || '');
     json(res, 200, { ok: true, job: job ?? null });
+  });
+
+  // The transcript the panel renders: same bounded, Part-aware shape the
+  // `vsp_transcript` tool returns, so the two never disagree (SDD-0003 G1/G3).
+  route('/transcript', async (req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1');
+    const view = await service.transcriptText(url.searchParams.get('videoId') || '', {
+      maxCues: Number(url.searchParams.get('maxCues')) || undefined,
+    });
+    json(res, 200, { ok: true, ...view });
   });
 
   route('/notes', async (req, res) => {

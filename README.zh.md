@@ -175,9 +175,10 @@ dsh plugin --profile web add link:/绝对路径/video-summary-panel
 | 路由 | 方法 | 输入 | 结果 |
 |---|---|---|---|
 | `/status` | GET | — | `pythonReady`、`pythonVersion`、`provisioning`、`provisionLog`、`ffmpeg`、`model`、`cacheRoot`、`cookies` |
-| `/open` | POST | `{ input }` | `{ meta, transcript, summary, notes }` |
+| `/open` | POST | `{ input, page? }` | `{ meta, transcript, summary, notes }`；`meta` 带 `pages`、`page`、`pageTitle`、`pageDuration` |
 | `/history` | GET | — | `{ videos: [{ videoId, title, owner, cover, duration, updatedAt }] }` |
-| `/transcribe` | POST | `{ input, force? }` | `{ job }`（已有缓存字幕稿时直接返回已结束的快照） |
+| `/transcribe` | POST | `{ input, page?, force? }` | `{ job }`（已有缓存字幕稿时直接返回已结束的快照） |
+| `/transcript` | GET | `?videoId=&maxCues=` | 面板渲染所用的有界、分 P 视图，与 `vsp_transcript` 返回的形状一致 |
 | `/job` | GET | `?videoId=` | `{ job }` 或 `{ job: null }` |
 | `/notes` | GET / POST / DELETE | `?videoId=`、请求体、`?noteId=` | `{ notes }`、`{ note }`、`{ ok }` |
 | `/reveal` | GET | `?videoId=` | `{ reveal: { videoId, at } \| null }`；带查询参数时同时为面板标记该视频 |
@@ -218,7 +219,7 @@ dsh plugin --profile web add link:/绝对路径/video-summary-panel
 - Host 路由载体——`@deepseek-ai/dsh-host-webserver`（安装目录内 `README.zh.md`）。
 - 本包遵循的 Harness 插件编写规则——`cordis-plugin-development` 技能：只用主题 token、不导入 Client 包、每一处注册都由 effect 持有。
 - 本包为什么长这样——[`docs/adr/`](docs/adr/README.md)：七条简短决策记录，分别关于共用服务、字幕优先转写、缓存、用路由而非事件、Agent 撰写总结、样式边界、安装代理的作用范围。
-- 功能规格与验收记录——[`docs/sdd/`](docs/sdd/README.md)（索引）：SDD-0001 代理、SDD-0002 `av` 19 故障、SDD-0003 多 P（提议）。
+- 功能规格与验收记录——[`docs/sdd/`](docs/sdd/README.md)（索引）：SDD-0001 代理、SDD-0002 `av` 19 故障、SDD-0003 多 P 与字幕限流（已验收）。
 - 当前进展与下一步——[`docs/HANDOVER.md`](docs/HANDOVER.md)。
 
 -----
@@ -251,15 +252,15 @@ dsh plugin --profile web add link:/绝对路径/video-summary-panel
 | 工具 | 参数 | 结果 |
 |---|---|---|
 | `vsp_status()` | — | JSON：环境是否就绪、模型、缓存根目录 |
-| `vsp_transcript(input, transcribe?, start?, end?)` | 视频引用；可选的"缺失即转写"开关与时间窗 | Markdown 文本：标题与 UP 主、`duration`/`source` 表头、B站 章节、`[mm:ss] 文本` 字幕行，以及已有总结 |
+| `vsp_transcript(input, page?, transcribe?, start?, end?, maxCues?)` | 视频引用、要读取的分 P、"缺失即转写"开关、时间窗、字幕条数上限（默认 400，最多 2000） | Markdown 文本：标题与 UP 主、`Part n/N «标题» · 本 P … · 全集 …` 行、分 P 列表、B站 章节、`[mm:ss] 文本` 字幕行，以及仍有余量时的 `nextStart: <秒>` |
 | `vsp_save_summary(input, overview, points?, chapters?)` | `overview` 必填；章节为 `{ start, title, summary? }`，且 `additionalProperties: false` | JSON：`{ ok, videoId, title, chapters, points }` |
 | `vsp_ask(input, question, quote?, start?, end?)` | `question` 必填；可选选中句与时间窗 | Markdown 文本：由该段字幕构造的有据提示词 |
 
-`vsp_transcript` 可能等待整次转写，协作超时为一小时。视频没有字幕稿且 `transcribe` 为 `false` 时，它返回只含元数据、并说明情况的结果，而不是报错。
+`vsp_transcript` 可能等待整次转写，协作超时为一小时。视频没有字幕稿且 `transcribe` 为 `false` 时，它返回只含元数据、并说明情况的结果，而不是报错。它一次只处理一个分 P：`page` 指定分 P（粘贴带 `?p=3` 的链接会自动选中 P3），每个分 P 独立缓存，结果超过 `maxCues` 时以 `nextStart` 结尾，用 `start: nextStart` 继续读取。
 
 #### Token 影响
 
-四个工具的固定 schema 成本，加上每次 `vsp_transcript` 返回的字幕文本——30 分钟视频大约是 8–15 千字符的字幕行。后续只关心某一段时，用 `start`/`end` 限定范围即可控制成本。
+四个工具的固定 schema 成本，加上每次 `vsp_transcript` 返回的字幕文本——30 分钟视频大约是 8–15 千字符的字幕行。`maxCues`（默认 400）为单次返回设上限，后续只关心某一段时再用 `start`/`end` 进一步收窄。
 
 #### KV Cache 影响
 
@@ -276,7 +277,7 @@ dsh plugin --profile web add link:/绝对路径/video-summary-panel
 - **`vsp_ask` 返回提示词而非答案。** 该工具交出有据的提示词，由发起调用的 Agent 在自己的轮次里作答。面板把它呈现为 **在对话中问**；没有独立的答题模型，路由层的 `/ask` 是被有意移除的，而不是另造一条答题通道。
 - **转写串行执行。** 每个 Host 进程同时只跑一个任务；第二个请求排在后面。
 - **仅用 CPU。** worker 以 `compute_type="int8"` 在 CPU 上运行 `faster-whisper`。GPU 解码与多视频批处理都延期。
-- **多 P 视频：目前只处理第 1 P，且未在界面说明。** 元数据、字幕与音频都取自第一 P（`pages[0]`）；因此一个 13 P 的合集会出现「总时长是整个合集、字幕却只有一 P」的情况。[SDD-0003](docs/sdd/0003-style-multi-part-videos.md) 已写好规格（分 P 披露、按 P 缓存、限制字幕返回体积），但**尚未实现**。
+- **多 P 视频按「一次一个分 P」处理。** 所有分 P 都会列出，每个界面都标明当前是哪一个（`Part n/N`），`page` 可切换分 P，每个分 P 各自保留字幕稿、总结与历史记录。目前缺的是相反方向：没有「一键合并全部分 P 成一份字幕稿 / 一份总结」的功能——这是 [SDD-0003](docs/sdd/0003-style-multi-part-videos.md) 明确列出的非目标（N1）。
 - **首次环境准备依赖可用的 PyPI 通路。** 它先试默认源，再直连 `pypi.org`；网络慢或受限时，请配置[代理](#proxy)，或把 `VSP_PYTHON` 指向现成的解释器。
 - **`micromamba` 兜底策略不跟随代理。** 它的本体下载是不支持代理的普通 `fetch`，面板会如实记录代理状态而不假装生效；走代理的是 venv 策略。
 - **不支持 SOCKS5。** 只接受 HTTP(S) 正向代理（SDD-0001）。
@@ -290,7 +291,7 @@ dsh plugin --profile web add link:/绝对路径/video-summary-panel
 <details>
 <summary>维护者的工作上下文——点击展开</summary>
 
-本开发备注不具权威性；当前状态以 [`docs/HANDOVER.md`](docs/HANDOVER.md) 为准。目前的验证：`npm test`（37 项离线测试，12 契约 + 25 SDD，覆盖代理优先级与打码、探测确实经代理、worker 环境隔离、`av` 就绪判定、字幕流水线），一次真实的 12 分钟 B站 视频转写（88 条字幕，`BV1ZRbe6eENh`），一次真实的 `vsp_save_summary` 写回（10 章、13 条要点，全部章节落在真实字幕 ±3 秒内），`ffmpeg` 转换，以及代理文件优先级实测。尚未验证：浏览器中面板的实际外观、经真实代理完成一次安装，以及一条 20–40 分钟单 P 视频的完整流程。
+本开发备注不具权威性；当前状态以 [`docs/HANDOVER.md`](docs/HANDOVER.md) 为准。目前的验证：`npm test`（53 项离线测试，12 契约 + 41 SDD，覆盖代理优先级与打码、探测确实经代理、worker 环境隔离、`av` 就绪判定、字幕流水线、分P 身份与披露、字幕返回限流、下载完整性校验），一次真实的 12 分钟 B站 视频转写（88 条字幕，`BV1ZRbe6eENh`），一次真实的 `vsp_save_summary` 写回（10 章、13 条要点，全部章节落在真实字幕 ±3 秒内），`ffmpeg` 转换，以及代理文件优先级实测。尚未验证：浏览器中面板的实际外观（含分P 选择器）、经真实代理完成一次安装，以及一条 20–40 分钟多 P 视频的完整流程。
 
 写这份文档前修正了两处实现与早先描述不符的地方：删掉了形同虚设的 `/save` 路由与 `/diagnostics` 路由（总结只经 `vsp_save_summary` 写入）；`status()` 现在会重新探测已准备好的 Python，使就绪状态在 Host 重启后依然正确。
 

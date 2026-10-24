@@ -182,9 +182,10 @@ All routes are exact matches under `/dsh-bili-summary` and answer JSON. A failur
 | Route | Method | Input | Result |
 |---|---|---|---|
 | `/status` | GET | — | `pythonReady`, `pythonVersion`, `provisioning`, `provisionLog`, `ffmpeg`, `model`, `cacheRoot`, `cookies` |
-| `/open` | POST | `{ input }` | `{ meta, transcript, summary, notes }` |
+| `/open` | POST | `{ input, page? }` | `{ meta, transcript, summary, notes }`; `meta` carries `pages`, `page`, `pageTitle`, `pageDuration` |
 | `/history` | GET | — | `{ videos: [{ videoId, title, owner, cover, duration, updatedAt }] }` |
-| `/transcribe` | POST | `{ input, force? }` | `{ job }` (a settled snapshot when the transcript was cached) |
+| `/transcribe` | POST | `{ input, page?, force? }` | `{ job }` (a settled snapshot when the transcript was cached) |
+| `/transcript` | GET | `?videoId=&maxCues=` | the bounded, Part-aware view the panel renders — the same shape `vsp_transcript` returns |
 | `/job` | GET | `?videoId=` | `{ job }` or `{ job: null }` |
 | `/notes` | GET / POST / DELETE | `?videoId=`, body, `?noteId=` | `{ notes }`, `{ note }`, `{ ok }` |
 | `/reveal` | GET | `?videoId=` | `{ reveal: { videoId, at } \| null }`; with a query it also marks the video for the panel |
@@ -225,7 +226,7 @@ The browser polls `/job` every 1.2 s while a job runs and `/notes` (plus `/open`
 - The Host route carrier — `@deepseek-ai/dsh-host-webserver` (installation `README.md`).
 - The Harness plugin authoring rules this package follows — the `cordis-plugin-development` skill: theme tokens only, no Client package imports, effects own every registration.
 - Why the package is shaped this way — [`docs/adr/`](docs/adr/README.md): seven short records on the shared service, subtitle-first transcription, the cache, routes instead of events, agent-written summaries, the styling boundary, and the install proxy's scope.
-- Feature specifications and their acceptance records — [`docs/sdd/`](docs/sdd/README.md) (index): SDD-0001 proxy, SDD-0002 the `av` 19 failure, SDD-0003 multi-Part (proposed).
+- Feature specifications and their acceptance records — [`docs/sdd/`](docs/sdd/README.md) (index): SDD-0001 proxy, SDD-0002 the `av` 19 failure, SDD-0003 multi-Part and bounded transcripts (accepted).
 - Where the work stands and what comes next — [`docs/HANDOVER.md`](docs/HANDOVER.md).
 
 -----
@@ -258,15 +259,15 @@ The prompt prefix is unchanged, so no cache invalidation is introduced.
 | Tool | Parameters | Result |
 |---|---|---|
 | `vsp_status()` | — | JSON: provisioning readiness, model, cache root |
-| `vsp_transcript(input, transcribe?, start?, end?)` | video reference; optional transcript-when-missing flag and time window | Markdown text: title and owner, `duration`/`source` header, Bilibili chapters, `[mm:ss] text` cues, and any existing summary |
+| `vsp_transcript(input, page?, transcribe?, start?, end?, maxCues?)` | video reference, the Part to read, the transcript-when-missing flag, a time window, and a cue bound (default 400, cap 2000) | Markdown text: title and owner, a `Part n/N «title» · 本 P … · 全集 …` line, the Part list, Bilibili chapters, `[mm:ss] text` cues, and `nextStart: <seconds>` when more remain |
 | `vsp_save_summary(input, overview, points?, chapters?)` | overview required; chapters are `{ start, title, summary? }` with `additionalProperties: false` | JSON: `{ ok, videoId, title, chapters, points }` |
 | `vsp_ask(input, question, quote?, start?, end?)` | question required; optional selected line and window | Markdown text: a grounded prompt built from the transcript window |
 
-`vsp_transcript` may wait for the whole transcription; its cooperative timeout is one hour. When the video has no transcript and `transcribe` is `false`, it returns a metadata-only result that says so rather than failing.
+`vsp_transcript` may wait for the whole transcription; its cooperative timeout is one hour. When the video has no transcript and `transcribe` is `false`, it returns a metadata-only result that says so rather than failing. It works one Part at a time: `page` selects the Part (a pasted `?p=3` link selects it automatically), each Part caches on its own key, and a result longer than `maxCues` ends with `nextStart` so the caller can continue with `start: nextStart`.
 
 #### Token impact
 
-Fixed schema cost for four tools, plus the transcript text on each `vsp_transcript` call — a 30-minute video is roughly 8–15 thousand characters of cues. Narrowing `start`/`end` bounds the cost when a follow-up only needs one section.
+Fixed schema cost for four tools, plus the transcript text on each `vsp_transcript` call — a 30-minute video is roughly 8–15 thousand characters of cues. `maxCues` (default 400) caps one call's payload, and narrowing `start`/`end` bounds it further when a follow-up only needs one section.
 
 #### KV cache impact
 
@@ -283,7 +284,7 @@ These are current constraints, not a backlog.
 - **`vsp_ask` returns a prompt, not an answer.** The tool hands back the grounded prompt so the calling agent answers inside its own Turn. The panel exposes this as **在对话中问**; there is no separate answering model, and a route-level `/ask` was deliberately removed rather than invent an answer channel.
 - **Transcription is single-flight.** One job runs at a time per Host process; a second request queues behind the first.
 - **CPU only.** The worker runs `faster-whisper` with `compute_type="int8"` on the CPU. GPU decoding is deferred, as is batching several videos.
-- **Multi-Part videos: Part 1 only, not yet disclosed.** Metadata, subtitles and audio come from the first page (`pages[0]`); a 13-Part course therefore shows the course's total duration next to a Part-sized transcript. [SDD-0003](docs/sdd/0003-style-multi-part-videos.md) specifies Part disclosure, per-Part caching and a bounded transcript; it is **not implemented**.
+- **Multi-Part videos are handled one Part at a time.** Every Part is listed and every surface names the one in scope (`Part n/N`), `page` selects another Part, and each Part keeps its own transcript, summary and history row. What is still missing is the opposite: there is no way to concatenate all Parts into one transcript or one summary in a single action — that is an explicit non-goal of [SDD-0003](docs/sdd/0003-style-multi-part-videos.md) (N1).
 - **First-run provisioning needs a working PyPI path.** It tries the default index and then `pypi.org` directly; on a slow or filtered network, configure the [proxy](#proxy) or set `VSP_PYTHON` to a ready interpreter.
 - **The `micromamba` fallback cannot follow the proxy.** Its binary download is a plain `fetch` without proxy support, and the panel logs the proxy state rather than claiming one; the venv strategy is the proxied path.
 - **No SOCKS5.** Only an HTTP(S) forward proxy is accepted (SDD-0001).
@@ -297,7 +298,7 @@ These are current constraints, not a backlog.
 <details>
 <summary>Maintainer's working context — click to expand</summary>
 
-This note is not authoritative; [`docs/HANDOVER.md`](docs/HANDOVER.md) is the current-state page. Verification so far: `npm test` (37 offline tests — 12 contract + 25 SDD, covering proxy precedence and masking, the probe travelling through the proxy, worker env isolation, the `av` readiness gate, and the transcript pipeline), a real `faster-whisper` transcription of a 12-minute Bilibili video (88 cues, `BV1ZRbe6eENh`), a real summary written back through `vsp_save_summary` (10 chapters, 13 points, every chapter within ±3 s of a real cue), `ffmpeg` conversion, and a live proxy-precedence check. Not yet verified: the rendered panel in a browser, an install through a live proxy, and a 20–40 minute single-Part video end to end.
+This note is not authoritative; [`docs/HANDOVER.md`](docs/HANDOVER.md) is the current-state page. Verification so far: `npm test` (53 offline tests — 12 contract + 41 SDD, covering proxy precedence and masking, the probe travelling through the proxy, worker env isolation, the `av` readiness gate, the transcript pipeline, Part identity and Part disclosure, bounded transcript payloads, and the download-length guard), a real `faster-whisper` transcription of a 12-minute Bilibili video (88 cues, `BV1ZRbe6eENh`), a real summary written back through `vsp_save_summary` (10 chapters, 13 points, every chapter within ±3 s of a real cue), `ffmpeg` conversion, and a live proxy-precedence check. Not yet verified: the rendered panel in a browser (including the Part selector), an install through a live proxy, and a 20–40 minute multi-Part video end to end.
 
 Two places where the implementation disagreed with an earlier description, corrected before this document was written: a dead `/save` route and a `/diagnostics` route were removed (summaries are written only through `vsp_save_summary`), and `status()` now re-probes the provisioned Python so readiness survives a Host restart.
 

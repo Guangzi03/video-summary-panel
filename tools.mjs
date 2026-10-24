@@ -45,22 +45,34 @@ const inputArg = {
   input: {
     type: 'string',
     required: true,
-    description: 'Bilibili video link, BV number, or b23.tv short link.',
+    description: 'Bilibili video link, BV number, or b23.tv short link. A link with ?p=N opens that Part.',
   },
+};
+
+const pageArg = {
+  type: 'number',
+  description: 'Which Part of a multi-Part video to read (1-based). Defaults to the Part named in the link, else 1.',
 };
 
 const transcriptParameters = {
   ...inputArg,
+  page: pageArg,
   transcribe: {
     type: 'boolean',
     description: 'Start local transcription when no transcript is cached yet. Defaults to true.',
   },
   start: { type: 'number', description: 'Earliest second of transcript to return. Defaults to 0.' },
-  end: { type: 'number', description: 'Latest second of transcript to return. Defaults to the video duration.' },
+  end: { type: 'number', description: 'Latest second of transcript to return. Defaults to the end of the Part.' },
+  maxCues: {
+    type: 'number',
+    description:
+      'Maximum cues returned by this call (default 400, hard cap 2000). When more remain the result ends with nextStart: <seconds>; call again with start set to that value to continue.',
+  },
 };
 
 const summaryParameters = {
   ...inputArg,
+  page: pageArg,
   overview: {
     type: 'string',
     required: true,
@@ -107,10 +119,15 @@ export function registerTools(ctx, service) {
       defineTool({
         name: 'vsp_status',
         description:
-          'Report the Bilibili video-summary panel status: whether the local faster-whisper environment is ready, the cache directory, and the configured Whisper model.',
-        parameters: {},
+          'Report the Bilibili video-summary panel status: whether the local faster-whisper environment is ready, the cache directory, and the configured Whisper model. Pass `input` to also get the Part list of one video and which Parts are already transcribed.',
+        parameters: {
+          input: {
+            type: 'string',
+            description: 'Optional Bilibili video link or BV number to describe (Part list, transcribed Parts).',
+          },
+        },
         output: jsonOutput,
-        execute: async () => service.status(),
+        execute: async (args) => service.status({ input: args?.input }),
       }),
     );
 
@@ -118,36 +135,24 @@ export function registerTools(ctx, service) {
       defineTool({
         name: 'vsp_transcript',
         description:
-          'Open a Bilibili video and return its timed transcript for summarising. Uses the uploader subtitle track when present; otherwise downloads the audio and transcribes it locally with faster-whisper (the first run installs the environment and Whisper model, which can take several minutes). Returns metadata, Bilibili chapters, and cues as [mm:ss] text. Read the cues, then call vsp_save_summary so the panel shows the summary.',
+          'Open a Bilibili video and return its timed transcript for summarising. Uses the uploader subtitle track when present; otherwise downloads the audio and transcribes it locally with faster-whisper (the first run installs the environment and Whisper model, which can take several minutes). Works one Part at a time: for a multi-Part video the first line states "Part n/N", the length of that Part and the collection total, and `page` selects another Part (each Part caches separately). The result is bounded: at most `maxCues` cues (default 400) plus `nextStart` when more remain — continue with start: nextStart. Read the cues, then call vsp_save_summary so the panel shows the summary.',
         parameters: transcriptParameters,
         output: {
           schema: { type: 'json' },
           render: (_args, value) => [{ type: 'text', text: formatTranscript(value) }],
         },
         timeoutMs: 60 * 60 * 1000,
-        execute: async (args, exec) => {
-          const video = await service.open(args.input);
-          let transcript = video.transcript;
-          if (!transcript && args.transcribe !== false) {
-            const job = await service.startTranscription(args.input);
-            if (job.id) transcript = await waitForJob(service, job.videoId, exec.signal);
-            else if (job.cached) transcript = (await service.getVideo(video.meta.videoId)).transcript;
-          }
-          const start = typeof args.start === 'number' ? args.start : 0;
-          const end = typeof args.end === 'number' ? args.end : Number.MAX_SAFE_INTEGER;
-          const cues = (transcript?.cues ?? []).filter((cue) => cue.end >= start && cue.start <= end);
-          return {
-            videoId: video.meta.videoId,
-            title: video.meta.title,
-            owner: video.meta.owner,
-            url: `https://www.bilibili.com/video/${video.meta.bvid}`,
-            duration: video.meta.duration,
-            source: transcript?.source ?? (cues.length ? 'cached' : 'none'),
-            chapters: video.meta.chapters ?? [],
-            cues,
-            existingSummary: video.summary ?? null,
-            note: transcript === undefined ? 'No transcript yet; call again with transcribe: true and wait for the local model.' : undefined,
-          };
+        execute: async (args) => {
+          const view = await service.transcriptText(args.input, {
+            page: args.page,
+            transcribe: args.transcribe !== false,
+            start: args.start,
+            end: args.end,
+            maxCues: args.maxCues,
+          });
+          // The rendered text travels with the JSON so the tool's own renderer
+          // has the service's Part line (SDD-0003 G1) rather than a second copy.
+          return { ...view.result, text: view.text };
         },
       }),
     );
@@ -156,11 +161,11 @@ export function registerTools(ctx, service) {
       defineTool({
         name: 'vsp_save_summary',
         description:
-          'Store the summary of a Bilibili video in the video-summary panel, replacing any previous summary. Call it after reading the transcript from vsp_transcript. Every chapter start must be a time that appears in the transcript.',
+          'Store the summary of a Bilibili video in the video-summary panel, replacing any previous summary. Call it after reading the transcript from vsp_transcript. For a multi-Part video the summary describes the Part you read: pass the same `page`. Every chapter start must be a time that appears in the transcript.',
         parameters: summaryParameters,
         output: jsonOutput,
         execute: async (args) => {
-          const video = await service.open(args.input);
+          const video = await service.open(args.input, { page: args.page });
           const record = await service.saveSummary(video.meta.videoId, {
             overview: args.overview,
             points: Array.isArray(args.points) ? args.points : [],
@@ -195,38 +200,14 @@ export function registerTools(ctx, service) {
   }, 'vsp.tools');
 }
 
-/** Poll the service until a queued job settles. */
-async function waitForJob(service, videoId, signal) {
-  const deadline = Date.now() + 60 * 60 * 1000;
-  for (;;) {
-    if (signal?.aborted) throw new Error('转写已取消');
-    const snapshot = service.jobByVideo(videoId);
-    if (snapshot?.state === 'done') return (await service.getVideo(videoId)).transcript;
-    if (snapshot?.state === 'error') throw new Error(`转写失败：${snapshot.error}`);
-    if (Date.now() > deadline) throw new Error('转写超时（60 分钟）');
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-  }
-}
-
-/** Render a transcript value as text the model reads directly. */
+/**
+ * Render a transcript result as the text the model reads.
+ *
+ * The service owns the rendering (SDD-0003 G1: the Part line belongs to every
+ * surface), so this forwards it and falls back to JSON for any other value.
+ */
 function formatTranscript(value) {
   if (!value || typeof value !== 'object') return String(value);
-  const lines = [`# ${value.title} — ${value.owner}`, `videoId: ${value.videoId}  duration: ${value.duration}s  source: ${value.source}`, ''];
-  if (value.chapters?.length) {
-    lines.push('## Bilibili chapters', ...value.chapters.map((chapter) => `- ${clock(chapter.start)} ${chapter.title}`), '');
-  }
-  lines.push('## Transcript', '');
-  for (const cue of value.cues ?? []) lines.push(`[${clock(cue.start)}] ${cue.text}`);
-  if (value.existingSummary) lines.push('', '## Existing summary (already in the panel)', JSON.stringify(value.existingSummary, null, 2));
-  if (value.note) lines.push('', value.note);
-  return lines.join('\n');
-}
-
-function clock(seconds) {
-  const total = Math.max(0, Math.floor(Number(seconds) || 0));
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  const pad = (value) => String(value).padStart(2, '0');
-  return h ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+  if (typeof value.text === 'string') return value.text;
+  return JSON.stringify(value, null, 2);
 }

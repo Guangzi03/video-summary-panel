@@ -48,7 +48,7 @@ registry; treat this file as the maintenance contract.
 
 ```bash
 npm run check     # syntax of every JS file
-npm test          # 37 offline tests (contract + SDD specs)
+npm test          # 53 offline tests (contract + SDD specs)
 ```
 
 Both must pass. If your change touches the transcript pipeline, add a case to

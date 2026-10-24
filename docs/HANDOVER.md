@@ -1,8 +1,8 @@
 # Handover — current state of `bili-video-summary-panel`
 
-*Last updated: 2026-10-23. This file is the single source of truth for
-"where things stand". Read it first when resuming work with a cold context,
-then follow the pointers.*
+*Last updated: 2026-10-23 (SDD-0003 implemented). This file is the single source
+of truth for "where things stand". Read it first when resuming work with a cold
+context, then follow the pointers.*
 
 ## 1. What this project is
 
@@ -50,25 +50,23 @@ agents).
 | Export Markdown, notes, history | shipped | contract tests |
 | Install proxy | shipped, routes live; **probe verified through a real proxy only by unit test** | SDD-0001 |
 | `av` 19 fix + self-repair | shipped and **verified on this machine** | SDD-0002 |
-| Multi-Part videos | **broken: P1 only, not disclosed** | SDD-0003 (P0) |
-| `vsp_transcript` oversize payload | **open: one call died as "non JSON-serializable output"** | SDD-0003 (P1) |
-| Download length guard | open | SDD-0003 (P1) |
+| Multi-Part videos | **shipped**: every surface states `Part n/N`, `page` selects a Part, each Part caches as `BV…_p<N>` | SDD-0003 (accepted) |
+| `vsp_transcript` oversize payload | **fixed**: ≤ `maxCues` (default 400, cap 2000) with a `nextStart` cursor | SDD-0003 G3 / A4 |
+| Download length guard | **shipped**: a WAV under 95 % of the Part fails the job and deletes both artefacts | SDD-0003 G4 / A6 |
 
 ## 4. Open work, in priority order
 
-1. **SDD-0003 P0 — multi-Part disclosure and selection.** The field defect: a
-   13-Part video reported `duration: 8563` (whole course) while the transcript
-   covered only P1 (746 s); the agent spent four extra tool calls and concluded
-   the metadata was wrong. Fix: persist `pages`, state the transcribed Part and
-   the Part count in `vsp_transcript`/`vsp_status`/`/open`, and add a `page`
-   parameter. Acceptance criteria are already written in SDD-0003.
-2. **SDD-0003 P1 — bound the `vsp_transcript` payload** so the result can always
-   be serialized and read; return a page of cues with a cursor instead of the
-   whole transcript.
-3. **SDD-0003 P1 — verify the downloaded audio length** against the expected
-   Part duration and fail loudly instead of transcribing a truncated file.
-4. **Manual, user-owned:** look at the panel in the browser (both themes), and
-   complete one install through the live proxy.
+1. **Manual, user-owned — the one big gap.** Run a real 20–40 minute video (ideally
+   multi-Part) end to end: transcription through a real worker, the panel's Part
+   selector in both themes, and a live proxy install. Everything shipped since
+   SDD-0003 is proven offline only.
+2. **SDD-0003 follow-ups, none blocking:** the `Parts:` line assumes `pages[].part`
+   may start with `P<n>` and strips the duplicate; confirm against a real
+   response. Consider a "transcribe all Parts" action (explicit non-goal N1, needs
+   its own spec).
+3. **ADR for Part identity.** `cacheKey` (`BV` for P1, `BV…_p<N>` otherwise) is a
+   durable storage decision living only in SDD-0003 §3.2. Worth an ADR when a
+   third storage rule appears.
 
 ## 5. Known-traps checklist (each one has cost time before)
 
@@ -82,6 +80,10 @@ agents).
 - `av >= 19` must keep being rejected by `status()`; the requirement lives in
   `DEFAULT_PIP_PACKAGE`.
 - The worker is single-flight; a second request queues.
+- **A BV id is `BV` + exactly 10 characters.** `parseBiliId` truncates a longer
+  id, so a test fixture with 11+ characters silently becomes a different video:
+  cache lookups miss every time and a cache test passes for the wrong reason.
+  `sdd-multi-part.test.mjs` asserts its own fixture for this reason.
 - Do not delete cache entries you did not create; clear your own test videos
   afterwards (`BV1GJ411x7h7` is a test entry that may be removed).
 
@@ -91,30 +93,28 @@ agents).
 |---|---|---|
 | [0001](sdd/0001-style-provisioning-proxy.md) | Proxy for installation and model downloads | Accepted, field-fixed |
 | [0002](sdd/0002-style-whisper-model-download.md) | `av` 19 breaks transcription; model download reliability | Accepted, root cause reproduced and fix verified |
-| [0003](sdd/0003-style-multi-part-videos.md) | Multi-Part videos, bounded transcripts, download integrity | Proposed — **next task** |
+| [0003](sdd/0003-style-multi-part-videos.md) | Multi-Part videos, bounded transcripts, download integrity | Accepted, 16 executable criteria green |
 
 ## 7. Where to resume
 
-A cold context should be able to start SDD-0003 without re-deriving anything:
+A cold context should be able to start without re-deriving anything:
 
-1. `git log --oneline` — the last commit is the checkpoint taken while writing
-   this file (`docs consolidated, 37 tests green`).
-2. `npm run check && npm test` — must be 37/37 before touching anything.
-3. Read `docs/sdd/0003-style-multi-part-videos.md` §3 and §4 — those are the
-   behaviour and acceptance criteria to implement; write
-   `test/sdd-multi-part.test.mjs` first and watch it fail.
-4. Implement in `bili.mjs` (`parsePages`), `service.mjs` (`jobDir`,
-   `startTranscription`, the download-length check), `tools.mjs`
-   (`vsp_transcript` page + cursor), `routes.mjs` (`/open`, `/transcribe`),
-   `client.js` (header `分P n/N`).
-5. Update `docs/HANDOVER.md`, `docs/sdd/0003-…` acceptance record,
-   `docs/sdd/README.md`, the README pair and `CHANGELOG.md` in the same commit.
+1. `git log --oneline` — SDD-0003 is committed; `git status` must be clean.
+2. `npm run check && npm test` — must be **53/53** before touching anything
+   (12 contract + 25 SDD-0001/0002 + 16 SDD-0003).
+3. Pick work from §4. The code is read in this order: `service.mjs`
+   (`open`, `transcriptText`, `runJob`), then `bili.mjs` (`parsePages`,
+   `cacheKey`), then `tools.mjs`/`routes.mjs` (both go through `transcriptText`),
+   then `client.js` (`partLabel`, `switchPart`).
+4. For a new feature, write `test/sdd-<slug>.test.mjs` first and watch it fail.
+5. Update `docs/HANDOVER.md`, the SDD acceptance record, `docs/sdd/README.md`,
+   the README pair and `CHANGELOG.md` in the same commit.
 
 ## 8. Release checklist
 
 ```bash
 npm run check     # node --check every JS file
-npm test          # 37 offline tests today (12 contract + 25 SDD)
+npm test          # 53 offline tests today (12 contract + 41 SDD)
 ```
 
 Then reinstall the bundle, toggle the row, and confirm with

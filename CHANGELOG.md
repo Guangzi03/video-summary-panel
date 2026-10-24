@@ -8,6 +8,26 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Multi-Part videos** (SDD-0003). Every surface now states the Part in scope:
+  `vsp_transcript` text opens with `Part 3/13 «P3 …» · 本 P 11:40 · 全集 2:22:43`,
+  `vsp_status` reports `pages` / `totalPages` / `transcribedPages`, and the panel
+  header shows `分P n/N`. `page` selects a Part in `vsp_transcript`,
+  `vsp_save_summary`, `/open` and `/transcribe`; a pasted `?p=3` link opens P3
+  without saying so twice. Each Part caches independently (`BV…` for P1,
+  `BV…_p3` for P3) and gets its own history row. The embedded player follows the
+  selected Part.
+- **Bounded transcript payloads**: `vsp_transcript` returns at most `maxCues`
+  cues (default 400, hard cap 2000) and appends `nextStart: <seconds>` when more
+  remain, so one call can no longer produce an unserialisable result.
+- **Download integrity check**: a prepared WAV shorter than 95 % of the Part
+  fails the job with `音频不完整：已下载 8:20，视频该 P 为 10:26` and deletes the
+  truncated artefacts so the next run re-downloads.
+- `GET /dsh-bili-summary/transcript` and a `page` argument on `/open` and
+  `/transcribe`.
+- `test/sdd-multi-part.test.mjs`, the executable specification for SDD-0003
+  (16 tests).
+- `docs/sdd/0003-style-multi-part-videos.md` with an acceptance record.
+
 - **Proxy for installation and model downloads** (SDD-0001):
   `<cacheRoot>/config.json` holds `proxy.url` and `modelEndpoint`; the 状态 page
   edits the same file with **保存并探测** (save and probe) and **保存并用此代理安装**

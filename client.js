@@ -101,6 +101,8 @@ window.__ModuleLoader__.load({
         staleHost: '当前运行的 Harness 还是旧版本，代理路由尚未生效；请重启 DSH 后再试。',
         modelDownloadHint: '模型下载失败：多见于 HuggingFace 的 xet 通道（cas-server.xethub.hf.co）不走代理或被镜像拒绝。可在「状态」页把代理填好并重试；仍失败时，把模型目录放到本地并设置环境变量 VSP_MODEL_DIR 指向它即可跳过下载。',
         probeViaProxy: '探测经代理',
+        partPickerLabel: '分P',
+        partOption: '第',
       },
       en: {
         tabTitle: 'Bilibili summary',
@@ -176,6 +178,8 @@ window.__ModuleLoader__.load({
         staleHost: 'The running Harness is still on the previous version, so the proxy routes are not active. Restart DSH and try again.',
         modelDownloadHint: 'The model download failed. This is usually HuggingFace Xet (cas-server.xethub.hf.co) not going through the proxy or being rejected by the mirror. Set the proxy on the Status page and retry; if it still fails, place the model locally and point VSP_MODEL_DIR at it to skip the download.',
         probeViaProxy: 'probed via proxy',
+        partPickerLabel: 'Part',
+        partOption: 'Part',
       },
     };
 
@@ -195,6 +199,27 @@ window.__ModuleLoader__.load({
     function bvOf(input) {
       const match = String(input || '').match(/BV[0-9A-Za-z]{10}/);
       return match ? match[0] : '';
+    }
+
+    /**
+     * Header line for the Part in scope (SDD-0003 G1, A7).
+     * A multi-Part video says `分P 2/3 · 本 P 10:40 · 全集 32:46`; a single-Part
+     * video says nothing, because "Part 1/1" is noise next to a plain duration.
+     * @param {{ pages?: any[], page?: number, pageDuration?: number, duration?: number }} meta
+     * @param {'zh'|'en'} locale
+     * @returns {string} an empty string when the video has one Part.
+     */
+    function partLabel(meta, locale) {
+      if (!meta || !Array.isArray(meta.pages) || meta.pages.length <= 1) return '';
+      const page = Number(meta.page) || 1;
+      const total = meta.pages.length;
+      const current = meta.pages[page - 1] || {};
+      const pageSeconds = Number(meta.pageDuration || current.duration || 0);
+      const totalSeconds = Number(meta.duration || 0);
+      if (locale === 'en') {
+        return `Part ${page}/${total} · this part ${clock(pageSeconds)} · full ${clock(totalSeconds)}`;
+      }
+      return `分P ${page}/${total} · 本 P ${clock(pageSeconds)} · 全集 ${clock(totalSeconds)}`;
     }
 
     async function api(path, options) {
@@ -251,6 +276,10 @@ window.__ModuleLoader__.load({
 .vsp-cover{width:96px;height:60px;border-radius:8px;object-fit:cover;background:var(--dsw-alias-bg-layer-2);flex:none}
 .vsp-title{font-size:13.5px;font-weight:600;line-height:1.4;margin:0 0 2px;word-break:break-word}
 .vsp-sub{color:var(--dsw-alias-label-secondary);font-size:12px;word-break:break-word}
+.vsp-parts{display:flex;gap:6px;align-items:center;margin-top:6px}
+.vsp-select{flex:1;min-width:0;height:26px;padding:0 6px;border-radius:6px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-size:12px;font-family:inherit;outline:none}
+.vsp-select:focus{border-color:${ACCENT}}
+.vsp-select[disabled]{opacity:.55}
 .vsp-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .vsp-progress{height:4px;border-radius:2px;background:var(--dsw-alias-bg-layer-2);overflow:hidden;margin-top:8px}
 .vsp-progress>i{display:block;height:100%;background:${ACCENT};transition:width .4s ease}
@@ -322,8 +351,11 @@ window.__ModuleLoader__.load({
     /* ------------------------------------------------------------------ */
 
     function Player(props) {
-      const { videoId, playerRef, onTime } = props;
-      const src = `${PLAYER_ORIGIN}/player.html?bvid=${encodeURIComponent(videoId)}&page=1&autoplay=0&danmaku=0&high_quality=1`;
+      const { videoId, playerRef, onTime, page } = props;
+      // The player must show the Part whose transcript is on screen, otherwise
+      // "click a cue to seek" jumps to the wrong minute (SDD-0003 G2).
+      const part = Number(page) || 1;
+      const src = `${PLAYER_ORIGIN}/player.html?bvid=${encodeURIComponent(videoId)}&page=${part}&autoplay=0&danmaku=0&high_quality=1`;
       useEffect(() => {
         let ready = false;
         function onMessage(event) {
@@ -355,6 +387,7 @@ window.__ModuleLoader__.load({
 
     function Panel(props) {
       const t = props.t;
+      const locale = props.locale === 'en' ? 'en' : 'zh';
       const session = props.session;
       const [input, setInput] = useState('');
       const [video, setVideo] = useState(null);
@@ -483,6 +516,27 @@ window.__ModuleLoader__.load({
           setError(problem.message);
         } finally {
           setOpening(false);
+        }
+      }
+
+      /**
+       * Open another Part of the same video (SDD-0003 G2). Each Part has its
+       * own transcript and summary, so the panel reloads rather than merging.
+       */
+      async function switchPart(page) {
+        const bvid = (video && video.meta && (video.meta.bvid || video.meta.videoId)) || '';
+        if (!bvid || !Number.isFinite(page) || page < 1) return;
+        setError('');
+        try {
+          const opened = await api('/open', { method: 'POST', body: { input: bvid, page } });
+          setVideo(opened);
+          const id = (opened.meta && opened.meta.videoId) || '';
+          setJob(null);
+          await refreshJob(id);
+          const notePayload = await api(`/notes?videoId=${encodeURIComponent(id)}`).catch(() => ({ notes: [] }));
+          setNotes(notePayload.notes || []);
+        } catch (problem) {
+          setError(problem.message);
         }
       }
 
@@ -755,6 +809,31 @@ window.__ModuleLoader__.load({
                 { className: 'vsp-grow' },
                 h('div', { className: 'vsp-title' }, meta.title),
                 h('div', { className: 'vsp-sub' }, `${meta.owner || ''} · ${clock(meta.duration)} · ${meta.videoId}`),
+                partLabel(meta, locale) ? h('div', { className: 'vsp-sub', 'data-role': 'part-label' }, partLabel(meta, locale)) : null,
+                Array.isArray(meta.pages) && meta.pages.length > 1
+                  ? h(
+                      'div',
+                      { className: 'vsp-parts' },
+                      h('label', { className: 'vsp-sub', htmlFor: 'vsp-part-select' }, t('partPickerLabel')),
+                      h(
+                        'select',
+                        {
+                          id: 'vsp-part-select',
+                          className: 'vsp-select',
+                          value: String(meta.page || 1),
+                          disabled: blocked,
+                          onChange: (event) => switchPart(Number(event.target.value)),
+                        },
+                        meta.pages.map((entry) =>
+                          h(
+                            'option',
+                            { key: entry.page, value: String(entry.page) },
+                            `${t('partOption')} ${entry.page}/${meta.pages.length} · ${entry.part || ''} · ${clock(entry.duration)}`,
+                          ),
+                        ),
+                      ),
+                    )
+                  : null,
                 h(
                   'div',
                   { style: { marginTop: 6 } },
@@ -842,7 +921,7 @@ window.__ModuleLoader__.load({
             h('div', { className: 'vsp-sub', style: { marginTop: 6 } }, t('playerHint')),
           ),
           h(ErrorCard, { error, onDismiss: () => setError(''), t }),
-          h(Player, { videoId: meta.videoId, playerRef, onTime: setLiveTime }),
+          h(Player, { videoId: meta.bvid || meta.videoId, page: meta.page, playerRef, onTime: setLiveTime }),
           cues.length === 0
             ? h('div', { className: 'vsp-empty' }, h('b', null, blocked ? t('progress') : t('needTranscript')), h('div', null, blocked && job ? job.message : t('needTranscriptHint')))
             : needle && visible.length === 0
@@ -1135,13 +1214,16 @@ window.__ModuleLoader__.load({
             ctx.slots.register({ name: 'sidebar.right.pane.tab', key: TAB_ID }, function SummaryTab(standard) {
               const copy = useLanguage(ctx);
               const t = translation(copy);
+              // `partLabel` writes prose, not a COPY key: it varies with the
+              // Part count, so it takes the locale id instead of a table row.
+              const locale = copy === COPY.en ? 'en' : 'zh';
               let session = null;
               try {
                 session = standard && typeof standard.useSession === 'function' ? standard.useSession((value) => value) : null;
               } catch {
                 session = null;
               }
-              return h(Panel, { t, session });
+              return h(Panel, { t, session, locale });
             }),
           ),
         'vsp.tab-body',

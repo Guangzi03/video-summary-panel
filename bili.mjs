@@ -60,6 +60,56 @@ export async function followShortLink(url) {
 }
 
 /**
+ * The Part a link asks for: `?p=3` opens P3, anything else means P1.
+ * Read from the text rather than a URL object, because a bare BV id is not one.
+ * @param {string} input
+ * @returns {number} 1-based Part number, never below 1.
+ */
+export function parsePartFromUrl(input) {
+  const match = String(input || '').match(/[?&]p=(\d+)/);
+  const page = match ? Number(match[1]) : 1;
+  return Number.isInteger(page) && page >= 1 ? page : 1;
+}
+
+/**
+ * Cache identity for a Part: the BV for P1, `BV…_p<N>` otherwise, so Parts
+ * never share a transcript (SDD-0003 §3.2).
+ * @param {string} bvid
+ * @param {number} [page]
+ * @returns {string}
+ */
+export function cacheKey(bvid, page = 1) {
+  const part = Number(page);
+  return !Number.isInteger(part) || part <= 1 ? bvid : `${bvid}_p${part}`;
+}
+
+/**
+ * Describe a video that has no `pages` array: one unnamed Part covering it all.
+ * @param {number} duration
+ */
+export function singlePartPages(duration) {
+  return [{ page: 1, part: '', duration: Number(duration) || 0 }];
+}
+
+/**
+ * Normalize a `view` payload's Part list (SDD-0003 §3.1, A1).
+ * `pages` is authoritative for playback and is what the DASH request accepts;
+ * `ugc_season` sections can name Parts differently and are not used here.
+ * @param {{ pages?: any[], duration?: number }} data
+ * @param {number} [fallbackDuration]
+ * @returns {Array<{ page: number, part: string, duration: number }>}
+ */
+export function parsePages(data, fallbackDuration) {
+  const pages = Array.isArray(data?.pages) ? data.pages : [];
+  if (!pages.length) return singlePartPages(fallbackDuration ?? data?.duration);
+  return pages.map((entry, index) => ({
+    page: Number(entry.page) || index + 1,
+    part: String(entry.part ?? entry.title ?? ''),
+    duration: Number(entry.duration) || 0,
+  }));
+}
+
+/**
  * Normalize arbitrary user input into a BV/av id, following short links.
  * @param {string} input
  * @returns {Promise<string>} the normalized id.
@@ -125,24 +175,34 @@ async function getJson(url, options = {}) {
 /**
  * Fetch video metadata, chapters and the list of available subtitle tracks.
  * @param {string} idi - normalized BV/av id.
- * @returns {Promise<{ bvid: string, cid: number, aid: number, title: string, owner: string, cover: string, duration: number, chapters: Array<{ title: string, start: number }> }>}
+ * @param {number} [requestedPage] - the Part to describe; clamped into range (SDD-0003)
+ * @returns {Promise<{ bvid: string, cid: number, aid: number, title: string, owner: string, cover: string, duration: number, pages: Array<{ page: number, part: string, duration: number }>, page: number, pageTitle: string, pageDuration: number, chapters: Array<{ title: string, start: number }> }>}
  */
-export async function fetchVideoMeta(idi) {
+export async function fetchVideoMeta(idi, requestedPage = 1) {
   const params = idi.startsWith('aid') ? { aid: idi.slice(3) } : { bvid: idi };
   const view = await getJson(`${API}/x/web-interface/view`, { params });
   if (view.code !== 0 || !view.data) {
     throw new Error(`获取视频信息失败（code ${view.code}: ${view.message || '未知错误'}）`);
   }
   const data = view.data;
-  const page = data.pages?.[0];
+  const pages = parsePages(data, data.duration);
+  // An out-of-range Part is clamped rather than refused: P99 of a 2-Part video
+  // is a stale link, and the header then shows the real Part it opened.
+  const page = Math.min(Math.max(1, Number(requestedPage) || 1), pages.length);
+  const selected = pages[page - 1];
+  const rawPage = Array.isArray(data.pages) ? data.pages[page - 1] : undefined;
   return {
     bvid: data.bvid,
     aid: data.aid,
-    cid: page?.cid,
+    cid: rawPage?.cid,
     title: data.title,
     owner: data.owner?.name ?? '',
     cover: data.pic ?? '',
     duration: data.duration ?? 0,
+    pages,
+    page,
+    pageTitle: selected.part,
+    pageDuration: selected.duration,
     chapters: normalizeChapters(data),
   };
 }

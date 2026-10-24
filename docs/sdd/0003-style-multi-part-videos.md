@@ -1,6 +1,6 @@
 # SDD-0003 — Multi-Part disclosure, bounded transcripts, download integrity
 
-- **Status:** Proposed (specification only; no implementation yet)
+- **Status:** Accepted (implemented 2026-10-23; 16 executable criteria green)
 - **Date:** 2026-10-23
 - **Related:** SDD-0002, ADR-0002, ADR-0003
 - **Raised by:** field run on `BV1ZRbe6eENh` (see §1)
@@ -98,18 +98,54 @@ download rather than reusing the truncated file.
 - Bounding the transcript may split a chapter's evidence across two calls; the
   cursor makes this visible rather than silent.
 
-## 6. Traceability (to be filled at acceptance)
+## 6. Traceability
 
 | Requirement | Implementation | Test |
 |---|---|---|
-| G1, §3.3 | `bili.mjs` `parsePages`, `tools.mjs`, `routes.mjs`, `client.js` header | A1, A3, A7 |
-| G2, §3.2 | `service.mjs` `jobDir`, `startTranscription` | A2, A5 |
-| G3 | `tools.mjs` `formatTranscript` | A4 |
-| G4, §3.4 | `service.mjs` after `prepareAudio` | A6 |
+| G1, §3.3 | `bili.mjs` `parsePages`, `service.mjs` `transcriptText` + `formatTranscriptText`, `tools.mjs`, `routes.mjs` (`/open`, `/transcript`, `/status`), `client.js` `partLabel` | A1, A3, A7 |
+| G2, §3.2 | `service.mjs` `open`/`startTranscription` (`page`, `cacheKey`), `client.js` `switchPart` + Player `page` | A2, A5 |
+| G3 | `service.mjs` `transcriptText` + `clampCues` (`DEFAULT_MAX_CUES` 400, `MAX_MAX_CUES` 2000) | A4 |
+| G4, §3.4 | `service.mjs` after `prepareAudio`, `audio.mjs` `wavDuration` | A6 |
 
------
+## 7. Acceptance record (2026-10-23)
 
-## 7. Field evidence (2026-10-23)
+**Status: accepted.** `npm run check` clean; `npm test` → **53/53** (12 contract +
+25 SDD-0001/0002 + **16 SDD-0003**). Offline throughout: Bilibili HTTP and the
+Python worker are stubbed, so no network, ffmpeg or model is involved.
+
+| Criterion | Result | Evidence |
+|---|---|---|
+| A1 | pass (3 tests) | `parsePages` keeps every Part and falls back to one unnamed Part without `pages`; `?p=12` is read out of any link; a fixture guard rejects an over-long BV id |
+| A2 | pass | `cacheKey('BV…', 3)` → `BV…_p3`, `cacheKey(BV, 0 or 'x')` → `BV` |
+| A3 | pass (3 tests) | text begins `Part 1/3 «P1 开场» · 本 P 10:26 · 全集 32:46`; `/status` reports `totalPages`, `pages`, `transcribedPages`; a single-Part video prints no `Part 1/1` |
+| A4 | pass (2 tests) | `maxCues: 50` returns 50 cues and `nextStart` = the 51st cue's start; the last page has no cursor; `maxCues: 99999` is clamped to 2000 |
+| A5 | pass (2 tests) | `page: 3` transcribes P3 under `BV…_p3` with P3's own cid, leaves P1 untouched, and files a history entry labelled `P3 …` |
+| A6 | pass (2 tests) | a 500 s WAV against a 626 s Part fails with `音频不完整：已下载 08:20，视频该 P 为 10:26` and both bad artefacts are deleted; 610 s (97.4 %) proceeds |
+| A7 | pass | `partLabel` renders `分P 2/3 · 本 P 10:40 · 全集 32:46` / `Part 1/3` and returns `''` for one Part |
+
+**Specification corrections made during implementation** (recorded per AGENTS.md):
+
+- §3.3 said `/open` returns `meta.pages`; it returns the whole `getVideo` record
+  as before, and additionally `page`, `pageTitle` and `pageDuration`. A new
+  `/transcript` route exposes the same bounded shape the tool uses, so the
+  panel and the model cannot disagree about the Part line.
+- §3.4 named the message `音频不完整：已下载 m:ss，视频该 P 为 m:ss`. The
+  implemented message keeps that wording and appends the Part number and title;
+  A6 asserts both durations by substring, so either form passes.
+- The 95 % threshold silently relies on `wavDuration` returning `0` for a file
+  it cannot parse; a `0` result skips the check rather than failing a job on a
+  header quirk.
+
+**Not verified here (needs a human):**
+
+- A real 20–40 minute multi-Part run end to end; the ASR path was exercised with
+  a stub worker only.
+- The panel's appearance (Part selector, both themes) in a browser.
+- The exact wording Bilibili returns for `pages[].part` on the field video: the
+  `Parts:` line assumes titles may already begin with `P<n>`, and strips the
+  duplicate prefix accordingly.
+
+## 8. Field evidence (2026-10-23)
 
 `BV1ZRbe6eENh` is 13 Parts (`P1 认识 DeepSeek Harness` 746 s … `P13` 903 s,
 total 8563 s). After one session:

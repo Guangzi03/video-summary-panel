@@ -19,8 +19,11 @@ import {
   fetchSubtitleCues,
   fetchAudioUrl,
   defaultCacheRoot,
+  parsePartFromUrl,
+  cacheKey,
+  singlePartPages,
 } from './bili.mjs';
-import { downloadAudio, prepareWav, hasFfmpeg } from './audio.mjs';
+import { downloadAudio, prepareWav, hasFfmpeg, wavDuration } from './audio.mjs';
 import {
   findPython,
   probePython,
@@ -53,6 +56,21 @@ export function PROVIDE_CHILD_PROCESS(module) {
 
 /** How long cached Bilibili metadata is trusted before it is read again. */
 const META_TTL_MS = Number(process.env.VSP_META_TTL_MS || 6 * 60 * 60 * 1000);
+
+/** Cues returned by one `vsp_transcript` call when the caller does not say. */
+export const DEFAULT_MAX_CUES = 400;
+
+/** Hard ceiling on one `vsp_transcript` payload, whatever the caller asks for (SDD-0003 G3). */
+export const MAX_MAX_CUES = 2000;
+
+/** A prepared WAV shorter than this share of the Part fails the job (SDD-0003 G4). */
+const AUDIO_TOLERANCE = 0.95;
+
+/**
+ * The service surface other modules depend on. Routes and tools call these
+ * methods; the multi-Part specification asserts they stay present.
+ */
+export const SERVICE_METHODS = ['open', 'startTranscription', 'status', 'transcriptText', 'getVideo', 'jobByVideo'];
 
 /** Modules both provisioning strategies must deliver before transcription runs. */
 const PY_MODULES = ['faster_whisper'];
@@ -198,7 +216,10 @@ class Service {
     this.configPreferences = undefined;
   }
 
-  /** Absolute directory for a video's cached artifacts. */
+  /**
+   * Absolute directory for a video's (or a Part's) cached artifacts.
+   * The caller passes a cache identity (`BV…` or `BV…_p3`), never a raw link.
+   */
   async jobDir(videoId) {
     const dir = join(this.cacheRoot, 'videos', videoId.replace(/[^0-9A-Za-z_]/g, '_'));
     await mkdir(join(dir, 'media'), { recursive: true });
@@ -236,50 +257,77 @@ class Service {
   }
 
   /**
+   * Which Part a reference means: an explicit `page` wins, otherwise `?p=` in
+   * the link, otherwise P1. A pasted P7 link must open P7 without the caller
+   * having to say so a second time.
+   * @param {string} input
+   * @param {number} [page]
+   * @returns {number}
+   */
+  requestedPage(input, page) {
+    const explicit = Number(page);
+    if (Number.isInteger(explicit) && explicit >= 1) return explicit;
+    return parsePartFromUrl(typeof input === 'string' ? input : '');
+  }
+
+  /**
    * Resolve a user reference and return metadata plus existing artifacts.
    * @param {string} input BV id, av id, URL or short link
+   * @param {{ page?: number, force?: boolean }} [options]
+   *   `page` is the Part to open (SDD-0003 §3.3); `force` re-reads metadata
+   *   that is still inside the TTL, for a Part number the cache never saw.
    */
-  async open(input) {
+  async open(input, options = {}) {
     const videoId = await resolveBiliId(input);
-    const cached = await readJson(join(await this.jobDir(videoId), 'meta.json'), undefined);
-    if (cached?.fetchedAt && Date.now() - cached.fetchedAt < META_TTL_MS) {
+    const requested = this.requestedPage(input, options.page);
+    const key = cacheKey(videoId, requested);
+    const dir = await this.jobDir(key);
+    const cached = await readJson(join(dir, 'meta.json'), undefined);
+    const fresh = cached?.fetchedAt && Date.now() - cached.fetchedAt < META_TTL_MS;
+    // A cache entry written before multi-Part support has no `pages`; read it
+    // again once so its Part list appears (SDD-0003 §5, migration on read).
+    const complete = Array.isArray(cached?.pages) && cached.pages.length > 0;
+    if (fresh && complete && !options.force) {
       await this.upsertHistory(historyEntry(cached));
-      return this.getVideo(videoId);
+      return this.getVideo(key);
     }
     let meta;
     try {
-      meta = await fetchVideoMeta(videoId);
+      meta = await fetchVideoMeta(videoId, requested);
     } catch (error) {
       // Offline: cached metadata is still good enough to read the transcript.
       if (!cached) throw error;
-      meta = cached;
+      meta = { ...cached, page: requested };
     }
     if (!meta.cid) throw new Error('该视频没有分P信息，无法获取音频。');
-    const dir = await this.jobDir(meta.bvid);
+    const actualKey = cacheKey(meta.bvid, meta.page);
+    const target = await this.jobDir(actualKey);
     const subtitles = await listSubtitles(meta.bvid, meta.cid).catch(() => []);
-    const record = { ...meta, videoId: meta.bvid, subtitles, fetchedAt: Date.now() };
-    await writeJson(join(dir, 'meta.json'), record);
+    const record = { ...meta, videoId: actualKey, subtitles, fetchedAt: Date.now() };
+    await writeJson(join(target, 'meta.json'), record);
     await this.upsertHistory(historyEntry(record));
-    return this.getVideo(meta.bvid);
+    return this.getVideo(actualKey);
   }
 
   /**
    * Queue a transcription job; resolves when it is accepted.
    * @param {string} input
-   * @param {{ force?: boolean }} [options]
+   * @param {{ force?: boolean, page?: number }} [options]
    */
   async startTranscription(input, options = {}) {
-    const opened = await this.open(input);
+    const opened = await this.open(input, { page: options.page });
     const meta = opened.meta;
     const existing = this.findJob(meta.videoId);
     if (existing && ['queued', 'running'].includes(existing.state)) return this.snapshot(existing);
     if (opened.transcript && !options.force) {
       const previous = this.jobByVideo(meta.videoId);
-      return { ...(previous ?? {}), state: 'done', videoId: meta.videoId, cached: true, source: opened.transcript.source };
+      return { ...(previous ?? {}), state: 'done', videoId: meta.videoId, page: meta.page ?? 1, cached: true, source: opened.transcript.source };
     }
     const job = {
       id: randomUUID(),
       videoId: meta.videoId,
+      page: meta.page ?? 1,
+      pageTitle: meta.pageTitle ?? '',
       meta,
       state: 'queued',
       stage: 'queued',
@@ -309,6 +357,8 @@ class Service {
     return {
       id: job.id,
       videoId: job.videoId,
+      page: job.page ?? 1,
+      pageTitle: job.pageTitle ?? '',
       state: job.state,
       stage: job.stage,
       message: job.message,
@@ -399,6 +449,21 @@ class Service {
       job.progress = 0.08;
       await this.prepareAudio(audioPath, dir, (fraction) => (job.progress = 0.08 + fraction * 0.1));
     }
+    // A truncated download must fail here, not produce half a transcript
+    // (SDD-0003 G4). The bad artefacts are removed so the next run re-downloads.
+    const expected = Number(job.meta.pageDuration || job.meta.duration || 0);
+    const actual = await wavDuration(wav);
+    if (expected > 0 && actual > 0 && actual < expected * AUDIO_TOLERANCE) {
+      await rm(wav, { force: true });
+      await rm(audioPath, { force: true });
+      const error = new Error(
+        `音频不完整：已下载 ${clock(actual)}，视频该 P 为 ${clock(expected)}` +
+          `（第 ${job.page} P${job.pageTitle ? `「${job.pageTitle}」` : ''}）。` +
+          '已删除不完整的音频，再次转写会重新下载。',
+      );
+      error.stage = 'audio';
+      throw error;
+    }
     job.progress = 0.18;
 
     job.stage = 'asr';
@@ -444,14 +509,7 @@ class Service {
   }
 
   async finish(job, dir, cues, source) {
-    const transcript = {
-      videoId: job.videoId,
-      source,
-      language: 'zh',
-      createdAt: Date.now(),
-      cues,
-    };
-    await writeJson(join(dir, 'transcript.json'), transcript);
+    await this.writeTranscript(job.videoId, cues, source, { page: job.page, pages: job.meta.pages });
     await this.upsertHistory({ ...historyEntry(job.meta), hasTranscript: true });
     job.cues = cues;
     job.source = source;
@@ -460,6 +518,106 @@ class Service {
     this.revealed = { videoId: job.videoId, at: Date.now() };
     job.message = source === 'subtitle' ? '已读取官方字幕' : '转写完成';
     job.progress = 1;
+  }
+
+  /**
+   * Persist a transcript for one cache identity (SDD-0003 §3.2).
+   * `page`/`pages` travel with the cues so a reader never has to guess which
+   * Part the times belong to.
+   * @param {string} videoId cache identity
+   * @param {Array<{ start: number, end: number, text: string }>} cues
+   * @param {string} source `subtitle` or `asr`
+   * @param {{ page?: number, pages?: any[] }} [context]
+   */
+  async writeTranscript(videoId, cues, source, context = {}) {
+    const dir = await this.jobDir(videoId);
+    const page = context.page ?? pageOfId(videoId);
+    const pages = Array.isArray(context.pages) && context.pages.length ? context.pages : singlePartPages(0);
+    const transcript = {
+      videoId,
+      page,
+      pages: { total: pages.length, current: pages[page - 1] ?? pages[0] },
+      source,
+      language: 'zh',
+      createdAt: Date.now(),
+      cues,
+    };
+    await writeJson(join(dir, 'transcript.json'), transcript);
+    return transcript;
+  }
+
+  /**
+   * The one place that turns a cached transcript into what a caller reads
+   * (SDD-0003 G1 + G3): the Part in scope, at most `maxCues` cues, and a
+   * `nextStart` cursor when more remain. Both `vsp_transcript` and the panel's
+   * routes go through this method, so the two can never disagree.
+   * @param {string} input BV id, URL, short link, or a cache identity ending in `_p<N>`
+   * @param {{ page?: number, transcribe?: boolean, start?: number, end?: number, maxCues?: number }} [options]
+   */
+  async transcriptText(input, options = {}) {
+    const video = await this.open(input, { page: options.page });
+    const videoId = video.meta.videoId;
+    const page = video.meta.page ?? 1;
+    const pages = video.meta.pages ?? singlePartPages(video.meta.duration);
+    let transcript = video.transcript;
+    if (!transcript && options.transcribe === true) {
+      const job = await this.startTranscription(input, { page });
+      if (job.id && ['queued', 'running'].includes(job.state)) await this.waitForJob(videoId);
+      transcript = (await this.getVideo(videoId)).transcript;
+    }
+    const all = transcript?.cues ?? [];
+    const start = Number.isFinite(options.start) ? Number(options.start) : 0;
+    const end = Number.isFinite(options.end) ? Number(options.end) : Number.MAX_SAFE_INTEGER;
+    const window = all.filter((cue) => cue.end >= start && cue.start <= end);
+    const limit = clampCues(options.maxCues);
+    const cues = window.slice(0, limit);
+    const nextStart = window.length > limit ? window[limit].start : undefined;
+    const pageTitle = video.meta.pageTitle ?? (pages[page - 1]?.part ?? '');
+    const pageDuration = Number(video.meta.pageDuration || pages[page - 1]?.duration || 0);
+    const frame = {
+      videoId,
+      page,
+      totalPages: pages.length,
+      pageTitle,
+      pageDuration,
+      totalDuration: Number(video.meta.duration || 0),
+      pages,
+      hasTranscript: Boolean(transcript),
+      result: {
+        videoId,
+        title: video.meta.title,
+        owner: video.meta.owner,
+        url: videoUrl(video.meta.bvid, page),
+        page,
+        totalPages: pages.length,
+        pageTitle,
+        pageDuration,
+        duration: Number(video.meta.duration || 0),
+        source: transcript?.source ?? (cues.length ? 'cached' : 'none'),
+        chapters: video.meta.chapters ?? [],
+        cues,
+        nextStart,
+        returned: cues.length,
+        matched: window.length,
+        total: all.length,
+        existingSummary: video.summary ?? null,
+        note: transcript === undefined ? 'No transcript yet; call again with transcribe: true and wait for the local model.' : undefined,
+      },
+    };
+    frame.text = formatTranscriptText(frame.result);
+    return frame;
+  }
+
+  /** Poll a queued job to completion, for callers that cannot poll themselves. */
+  async waitForJob(videoId, timeoutMs = 60 * 60 * 1000) {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const snapshot = this.jobByVideo(videoId);
+      if (snapshot?.state === 'done') return (await this.getVideo(videoId)).transcript;
+      if (snapshot?.state === 'error') throw new Error(`转写失败：${snapshot.error}`);
+      if (Date.now() > deadline) throw new Error('转写超时（60 分钟）');
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    }
   }
 
   /** Transcribe one WAV, streaming cues from the worker's JSON lines. */
@@ -595,7 +753,13 @@ class Service {
     return this.provisioning;
   }
 
-  async status() {
+  /**
+   * Whether the transcriber is ready, plus — when the caller names a video —
+   * how many Parts it has and which of them are already transcribed
+   * (SDD-0003 §3.3).
+   * @param {{ input?: string }} [options]
+   */
+  async status(options = {}) {
     const config = await this.prefsView().catch(() => undefined);
     let modulesKnown = this.python;
     if (!modulesKnown && !this.provisioning) {
@@ -607,7 +771,7 @@ class Service {
       }
     }
     const ffmpeg = await hasFfmpeg();
-    return {
+    const status = {
       pythonReady: Boolean(modulesKnown),
       pythonVersion: modulesKnown?.version ?? '',
       provisioning: Boolean(this.provisioning),
@@ -618,6 +782,38 @@ class Service {
       cookies: await fileSize(join(this.cacheRoot, 'cookies.txt')).then(Boolean),
       config,
     };
+    if (options.input) {
+      // A broken reference must not take the whole status page down.
+      const opened = await this.open(options.input).catch(() => null);
+      if (opened?.meta) {
+        const pages = opened.meta.pages ?? singlePartPages(opened.meta.duration);
+        status.videoId = opened.meta.videoId;
+        status.title = opened.meta.title;
+        status.page = opened.meta.page ?? 1;
+        status.pages = pages;
+        status.totalPages = pages.length;
+        status.transcribedPages = await this.transcribedPages(opened.meta.bvid, pages);
+      }
+    }
+    return status;
+  }
+
+  /**
+   * Which Parts of a video already have a transcript. Part 1 lives at the bare
+   * BV key, every other Part at `BV…_p<N>` (SDD-0003 §3.2).
+   * @param {string} bvid
+   * @param {Array<{ page: number }>} pages
+   * @returns {Promise<number[]>}
+   */
+  async transcribedPages(bvid, pages) {
+    const done = [];
+    for (const entry of pages) {
+      const id = cacheKey(bvid, entry.page);
+      if (await fileSize(join(this.cacheRoot, 'videos', id.replace(/[^0-9A-Za-z_]/g, '_'), 'transcript.json'))) {
+        done.push(entry.page);
+      }
+    }
+    return done;
   }
 
   /**
@@ -820,14 +1016,95 @@ function clock(seconds) {
   return h ? `${h}:${pad(m)}:${pad(sec)}` : `${pad(m)}:${pad(sec)}`;
 }
 
+/** The Part a cache identity encodes; P1 is the bare BV (SDD-0003 §3.2). */
+function pageOfId(videoId) {
+  const match = String(videoId || '').match(/_p(\d+)$/);
+  return match ? Number(match[1]) : 1;
+}
+
+function videoUrl(bvid, page = 1) {
+  const base = `https://www.bilibili.com/video/${bvid}`;
+  return Number(page) > 1 ? `${base}?p=${page}` : base;
+}
+
+/**
+ * Clamp a requested cue count (SDD-0003 G3).
+ * @param {unknown} value
+ */
+export function clampCues(value) {
+  const number = Math.floor(Number(value));
+  if (!Number.isFinite(number) || number <= 0) return DEFAULT_MAX_CUES;
+  return Math.min(number, MAX_MAX_CUES);
+}
+
+/**
+ * Render one `transcriptText` result as the text the model reads.
+ *
+ * The first line always states the Part in scope, because a Part-sized
+ * transcript next to a collection-sized duration is what made the agent in
+ * SDD-0003 §1 conclude the metadata was wrong.
+ * @param {any} value the `transcriptText` result
+ */
+export function formatTranscriptText(value) {
+  if (!value || typeof value !== 'object') return String(value);
+  const multi = Number(value.totalPages) > 1;
+  const lines = [];
+  const partLine = multi
+    ? `Part ${value.page}/${value.totalPages}${value.pageTitle ? ` «${value.pageTitle}»` : ''} · 本 P ${clock(value.pageDuration)} · 全集 ${clock(value.duration)}`
+    : `本 P ${clock(value.pageDuration || value.duration)} · 全集 ${clock(value.duration)}`;
+  lines.push(`# ${value.title} — ${value.owner}`);
+  lines.push(partLine);
+  lines.push(`videoId: ${value.videoId}  source: ${value.source}  url: ${value.url}`);
+  if (multi && value.pages?.length) {
+    // Bilibili Part titles usually already start with "P3 …"; do not double it.
+    const parts = value.pages.map((page) => {
+      const title = String(page.part || '').trim();
+      const label = /^P\d+(?:\s|$)/i.test(title) ? title : `P${page.page} ${title || '(无标题)'}`;
+      return `${label} ${clock(page.duration)}`;
+    });
+    lines.push(`Parts: ${parts.join(' · ')}`);
+  }
+  lines.push('');
+  if (value.chapters?.length) {
+    lines.push('## Bilibili chapters', ...value.chapters.map((chapter) => `- ${clock(chapter.start)} ${chapter.title}`), '');
+  }
+  if (!value.hasOwnProperty('cues')) return lines.join('\n');
+  lines.push('## Transcript', '');
+  if (!value.cues.length) lines.push('（本 P 还没有字幕稿）');
+  for (const cue of value.cues) lines.push(`[${clock(cue.start)}] ${cue.text}`);
+  if (value.nextStart !== undefined && value.nextStart !== null) {
+    lines.push('');
+    lines.push(`还有 ${value.matched - value.returned} 句（共 ${value.total} 句）。用 start: ${value.nextStart} 继续读取。`);
+  }
+  lines.push('', `nextStart: ${value.nextStart === undefined || value.nextStart === null ? 'none' : value.nextStart}`);
+  if (value.existingSummary) lines.push('', '## Existing summary (already in the panel)', JSON.stringify(value.existingSummary, null, 2));
+  if (value.note) lines.push('', value.note);
+  return lines.join('\n');
+}
+
 function historyEntry(meta) {
+  const page = Number(meta.page) || 1;
+  const partTitle = multiPartTitle(meta, page);
   return {
-    videoId: meta.bvid ?? meta.videoId,
-    title: meta.title,
+    videoId: meta.videoId ?? meta.bvid,
+    title: partTitle,
     owner: meta.owner,
     cover: meta.cover,
-    duration: meta.duration,
+    duration: page > 1 ? Number(meta.pageDuration || 0) : meta.duration,
+    page,
+    totalPages: Array.isArray(meta.pages) ? meta.pages.length : 1,
+    pageDuration: Number(meta.pageDuration || 0),
+    totalDuration: Number(meta.duration || 0),
+    bvid: meta.bvid,
   };
+}
+
+/** History label for a Part: the Part title for P2+, the plain video title for P1. */
+function multiPartTitle(meta, page) {
+  const pages = Array.isArray(meta.pages) ? meta.pages : [];
+  if (page <= 1 || pages.length <= 1) return meta.title;
+  const part = meta.pageTitle || pages[page - 1]?.part || '';
+  return `P${page} ${part}`.trim();
 }
 
 function formatClock(seconds) {
