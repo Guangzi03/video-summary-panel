@@ -14,6 +14,11 @@ import { constants, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 
+// Provisioning builds its pip argv and error text through the proxy helpers
+// (SDD-0007). These were called but never imported, so every first-run install
+// died with `pipArgsWithProxy is not defined` before creating a venv.
+import { maskProxy, pipArgsWithProxy, proxyLogLine } from './proxy.mjs';
+
 const PY_PROBE = ['-c', 'import sys; print(sys.version_info[0], sys.version_info[1], sys.executable)'];
 
 /**

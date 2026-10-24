@@ -14,6 +14,7 @@ lives in `test/sdd-*.test.mjs`, whose test names carry the criterion ids
 | [0004](0004-style-part-identity-round-trip.md) | Part identity must survive every round trip | Accepted; the fix for the P12 field bug. §7's "not reproduced" row is superseded by SDD-0005 | `test/sdd-part-identity.test.mjs` (A1–A7), `test/sdd-part-picker.test.mjs` (R1–R4) |
 | [0005](0005-style-lossless-tool-output.md) | Tool payloads must be lossless JSON | Accepted; the fix for every `vsp_transcript` call failing on `BV1ZRbe6eENh?p=8` | `test/sdd-lossless-tool-output.test.mjs` (A1–A7) |
 | [0006](0006-style-chapter-time-precision.md) | Chapter times keep the transcript's precision | Accepted; `186.12` no longer becomes `186` | `test/sdd-chapter-precision.test.mjs` (A1–A6) |
+| [0007](0007-style-provisioning-must-run.md) | Provisioning must actually run | Accepted; first-run install was dead (`pipArgsWithProxy is not defined`), now proven by a live install through the proxy | `test/sdd-provisioning.test.mjs` (A1–A5) |
 
 Naming: `NNNN-style-<slug>.md`, kebab-case, with `-style-` separating the number
 from the topic so the id stays stable if the title changes.

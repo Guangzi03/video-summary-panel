@@ -55,6 +55,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **First-run install no longer crashes** (SDD-0007). `python.mjs` called
+  `pipArgsWithProxy`, `proxyLogLine` and `maskProxy` without importing any of
+  them, so every machine without an existing venv aborted installation in ~3 s
+  with `pipArgsWithProxy is not defined` — the venv and micromamba strategies
+  alike. The helpers are imported, and `test/sdd-provisioning.test.mjs` executes
+  the real `installVenv()` (with a fake `python3`) instead of only testing the
+  helpers in isolation. A live isolated install through the configured proxy now
+  completes in 243 s.
 - **Chapter times keep the transcript's precision** (SDD-0006). `saveSummary`
   rounded every chapter start to whole seconds, so the agent's honest `186.12`
   was stored as `186` and the chapter no longer pointed at the cue it described

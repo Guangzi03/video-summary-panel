@@ -1,7 +1,7 @@
 # Handover — current state of `bili-video-summary-panel`
 
 *Last updated: 2026-10-24 (after the DSH restart that activated SDD-0005 and
-SDD-0006). This file is the single source of truth for "where things stand".
+SDD-0006, and after SDD-0007 fixed a dead first-run install). This file is the single source of truth for "where things stand".
 Read it first when resuming work with a cold context, then follow the pointers.*
 
 ## 1. What this project is
@@ -60,14 +60,14 @@ curl -s 'http://127.0.0.1:3080/dsh-bili-summary/status?input=BV1ZRbe6eENh'
 | `vsp_transcript` oversize payload | **fixed**: ≤ `maxCues` (default 400, cap 2000) with a `nextStart` cursor | SDD-0003 G3 / A4 |
 | Download length guard | **shipped and exercised on real audio** | SDD-0003 G4 / A6 |
 | Export Markdown, notes, history | shipped | contract tests |
-| Install proxy | shipped, routes live; **probe verified only by unit test** — no install has run through the live proxy yet | SDD-0001 |
+| Install proxy | shipped; **a real isolated install succeeded through `127.0.0.1:7897` on 2026-10-24** (243 s, venv + faster-whisper + `av<19`) | SDD-0001, SDD-0007 |
+| First-run provisioning | **fixed**: `python.mjs` called three proxy helpers it never imported, so every install without an existing venv died in seconds. Now imports them, and a test executes the real `installVenv` | SDD-0007 |
 | `av` 19 fix + self-repair | shipped and **verified on this machine** | SDD-0002 |
 
 ## 4. Open work, in priority order
 
 1. **Manual, user-owned — the real remaining gap.**
    - look at the panel in a browser (both themes, the 分P selector);
-   - complete one install through the live proxy (`127.0.0.1:7897`);
    - run **让 Agent 总结** once end to end now that `vsp_transcript` works again.
 2. **P1's stored summary still has rounded chapter starts** (`0, 300, …`): it was
    written before SDD-0006. Re-run the agent, or apply the same correction P8
@@ -109,6 +109,10 @@ curl -s 'http://127.0.0.1:3080/dsh-bili-summary/status?input=BV1ZRbe6eENh'
   mount — an earlier agent reported it as such and was wrong.
 - `probePython()` must never trust a path printed by the probe script (fixed,
   A9); keep that property when touching `python.mjs`.
+- **A green unit test of a helper does not prove its caller.** `pipArgsWithProxy`
+  was fully tested while `python.mjs` called it without importing it, killing
+  every first-run install (SDD-0007). When you touch provisioning, run
+  `test/sdd-provisioning.test.mjs`, which executes the real `installVenv`.
 - `av >= 19` must keep being rejected by `status()`; the requirement lives in
   `DEFAULT_PIP_PACKAGE`.
 - The worker is single-flight; a second request queues.
@@ -124,14 +128,15 @@ curl -s 'http://127.0.0.1:3080/dsh-bili-summary/status?input=BV1ZRbe6eENh'
 | [0004](sdd/0004-style-part-identity-round-trip.md) | Part identity survives every round trip | Accepted, field bug fixed, 7 criteria green |
 | [0005](sdd/0005-style-lossless-tool-output.md) | Tool payloads are lossless JSON | Accepted, field bug fixed, 9 criteria green |
 | [0006](sdd/0006-style-chapter-time-precision.md) | Chapter times keep the transcript's precision | Accepted, 6 criteria green |
+| [0007](sdd/0007-style-provisioning-must-run.md) | Provisioning must actually run | Accepted, field defect fixed, 5 criteria green |
 
 ## 7. Where to resume
 
 A cold context should be able to start without re-deriving anything:
 
 1. `git log --oneline` — the last commit is SDD-0006; `git status` must be clean.
-2. `npm run check && npm test` — must be **79/79** before touching anything
-   (12 contract + 67 SDD across SDD-0001..0006).
+2. `npm run check && npm test` — must be **84/84** before touching anything
+   (12 contract + 72 SDD across SDD-0001..0007).
 3. Confirm the live Host is current:
    `curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:3080/dsh-bili-summary/transcript?videoId=BV1ZRbe6eENh_p8'`
    must print `200`.
@@ -150,7 +155,7 @@ A cold context should be able to start without re-deriving anything:
 
 ```bash
 npm run check     # node --check every JS file
-npm test          # 79 offline tests today (12 contract + 67 SDD)
+npm test          # 84 offline tests today (12 contract + 72 SDD)
 ```
 
 Then reinstall the bundle, toggle the row, restart DSH, and confirm with
