@@ -84,6 +84,21 @@ export function cacheKey(bvid, page = 1) {
 }
 
 /**
+ * The Part a container identity encodes: `BV…_p12` → 12, `BV…` → 1.
+ *
+ * Container identities are what the panel and the history index hand around, so
+ * resolving them server-side is defence in depth for SDD-0004 §3.3: a caller
+ * that sends one back still reaches the Part it names instead of P1.
+ * @param {string} videoId
+ * @returns {number} 1-based Part number, never below 1.
+ */
+export function pageFromCacheKey(videoId) {
+  const match = String(videoId || '').match(/_p(\d+)$/);
+  const page = match ? Number(match[1]) : 1;
+  return Number.isInteger(page) && page >= 1 ? page : 1;
+}
+
+/**
  * Describe a video that has no `pages` array: one unnamed Part covering it all.
  * @param {number} duration
  */

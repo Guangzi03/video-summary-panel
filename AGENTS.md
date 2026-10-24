@@ -43,7 +43,7 @@ Host service. Read `README.md` for the route, cache and tool contracts, and
 
 ```bash
 npm run check                 # node --check on every JS file
-npm test                      # offline tests (53 today: 12 contract + 41 SDD)
+npm test                      # offline tests (64 today: 12 contract + 52 SDD)
 ```
 
 For Host changes, reinstall the bundle and check, without paging the Plugin

@@ -22,6 +22,53 @@ window.__ModuleLoader__.load({
     const ACCENT = 'var(--dsw-alias-brand-primary)';
     const POLL_MS = 6000;
 
+    /**
+     * Turn a cache identity back into a reference that names its Part.
+     *
+     * The link box holds `BV…` / `BV…_p12` because that is what the Agent
+     * prompt needs, but a bare identity carries no Part: every Host call that
+     * re-resolves it (open, transcribe) would silently mean P1. Anywhere the
+     * panel sends the current selection back, send this instead.
+     * @param {string} videoId cache identity
+     * @param {number} [page] 1-based Part on screen
+     * @returns {string} `BV…` for P1, `BV…?p=N` otherwise
+     */
+    function partRef(videoId, page) {
+      const base = String(videoId || '').replace(/_p\d+$/, '');
+      const part = Number(page);
+      if (!base) return '';
+      return Number.isInteger(part) && part > 1 ? `${base}?p=${part}` : base;
+    }
+
+    /**
+     * The reference for a loaded video, i.e. `partRef` applied to whatever
+     * shape the Host just returned (SDD-0004 §3.1). Every round trip — the link
+     * box, a transcribe request, the agent prompt — goes through this one
+     * function so a new call site cannot quietly send a bare identity again.
+     * @param {{ videoId?: string, page?: number } | null} meta
+     * @returns {string}
+     */
+    function referenceFor(meta) {
+      if (!meta) return '';
+      return partRef(meta.videoId || meta.bvid || '', meta.page);
+    }
+
+    /**
+     * One row of the 分P picker (SDD-0004 §3.7). The prefix depends on the
+     * locale, so it is composed here instead of pasting two COPY fragments
+     * around a number: the old copy produced a dangling `第` and a doubled
+     * `Part`.
+     * @param {'zh'|'en'} locale
+     * @param {number} page
+     * @param {number} total
+     * @param {string} title
+     * @param {string} time an already formatted `m:ss`
+     */
+    function partOptionLabel(locale, page, total, title, time) {
+      const head = locale === 'en' ? `Part ${page}/${total}` : `分P ${page}/${total}`;
+      return `${head} · ${title || ''} · ${time}`.replace(/·\s+·/g, '·');
+    }
+
     /* ------------------------------------------------------------------ */
     /* copy                                                                */
     /* ------------------------------------------------------------------ */
@@ -102,7 +149,6 @@ window.__ModuleLoader__.load({
         modelDownloadHint: '模型下载失败：多见于 HuggingFace 的 xet 通道（cas-server.xethub.hf.co）不走代理或被镜像拒绝。可在「状态」页把代理填好并重试；仍失败时，把模型目录放到本地并设置环境变量 VSP_MODEL_DIR 指向它即可跳过下载。',
         probeViaProxy: '探测经代理',
         partPickerLabel: '分P',
-        partOption: '第',
       },
       en: {
         tabTitle: 'Bilibili summary',
@@ -179,7 +225,6 @@ window.__ModuleLoader__.load({
         modelDownloadHint: 'The model download failed. This is usually HuggingFace Xet (cas-server.xethub.hf.co) not going through the proxy or being rejected by the mirror. Set the proxy on the Status page and retry; if it still fails, place the model locally and point VSP_MODEL_DIR at it to skip the download.',
         probeViaProxy: 'probed via proxy',
         partPickerLabel: 'Part',
-        partOption: 'Part',
       },
     };
 
@@ -241,9 +286,12 @@ window.__ModuleLoader__.load({
     }
 
     function summarizePrompt(meta) {
-      const reference = meta ? meta.videoId || meta.bvid : '';
+      // Must name the Part on screen (SDD-0004 G2): a bare `BV…_p12` is read by
+      // the Host as P1, so the user would get a summary of the wrong Part.
+      const reference = referenceFor(meta);
+      const part = meta && Number(meta.page) > 1 ? `（第 ${meta.page} P${meta.pages && meta.pages[meta.page - 1] ? `「${meta.pages[meta.page - 1].part}」` : ''}）` : '';
       return (
-        `请用 vsp_transcript 打开并总结这个 B站 视频：${reference}。` +
+        `请用 vsp_transcript 打开并总结这个 B站 视频：${reference}${part}。` +
         '通读字幕稿后，用 vsp_save_summary 把带时间戳的总结写进「B站总结」面板：' +
         '一句话结论、5–12 条要点、按内容分段的章节（start 用字幕里真实出现的时间点）。' +
         '不要编造字幕里没有的内容。'
@@ -473,7 +521,10 @@ window.__ModuleLoader__.load({
           const payload = await api('/open', { method: 'POST', body: { input: reference } });
           setVideo(payload);
           if (payload.meta && payload.meta.videoId) {
-            setInput(payload.meta.videoId);
+            // The box must name the Part that is on screen (SDD-0004 §3.2):
+            // a bare identity here discards a picker selection on the next
+            // "打开" or post-job refresh.
+            setInput(referenceFor(payload.meta));
             const notePayload = await api(`/notes?videoId=${encodeURIComponent(payload.meta.videoId)}`).catch(() => ({ notes: [] }));
             setNotes(notePayload.notes || []);
           }
@@ -531,6 +582,9 @@ window.__ModuleLoader__.load({
           const opened = await api('/open', { method: 'POST', body: { input: bvid, page } });
           setVideo(opened);
           const id = (opened.meta && opened.meta.videoId) || '';
+          // The link box must name the Part on screen: "开始转写" and "打开" both
+          // send its contents back, and a bare BV id would mean P1.
+          if (id) setInput(partRef(id, (opened.meta && opened.meta.page) || page));
           setJob(null);
           await refreshJob(id);
           const notePayload = await api(`/notes?videoId=${encodeURIComponent(id)}`).catch(() => ({ notes: [] }));
@@ -541,7 +595,10 @@ window.__ModuleLoader__.load({
       }
 
       async function startTranscription(force) {
-        const target = input.trim() || videoId;
+        // Prefer the Part on screen over the link box: after picking P12 the box
+        // may still read a bare identity, which the Host resolves to P1.
+        const shown = video && video.meta ? video.meta.videoId : '';
+        const target = shown ? partRef(shown, video.meta.page) : input.trim() || videoId;
         if (!target) return;
         setError('');
         try {
@@ -828,7 +885,7 @@ window.__ModuleLoader__.load({
                           h(
                             'option',
                             { key: entry.page, value: String(entry.page) },
-                            `${t('partOption')} ${entry.page}/${meta.pages.length} · ${entry.part || ''} · ${clock(entry.duration)}`,
+                            partOptionLabel(locale, entry.page, meta.pages.length, entry.part, clock(entry.duration)),
                           ),
                         ),
                       ),
@@ -1230,6 +1287,7 @@ window.__ModuleLoader__.load({
       );
     }
 
-    return { inject, apply };
+    // `internals` is for the offline tests only: the Host ignores extra keys.
+    return { inject, apply, internals: { partRef, referenceFor, partOptionLabel, summarizePrompt } };
   },
 });

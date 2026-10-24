@@ -37,7 +37,7 @@ agents).
 | `~/.cache` | **not writable** — every worker write must stay under the cache root (`HF_HOME`, `HF_HUB_CACHE`) |
 | PyPI download speed | often slow/interrupted; user has a proxy configured in `config.json` (`http://127.0.0.1:7897`) |
 | Running Host | serves the **current** routes (`/dsh-bili-summary/proxy-prefs` → 200), so the io_uring-era generation is gone |
-| Live test video | `BV1ZRbe6eENh` — 13-Part course; only **P1 (746 s)** was transcribed and summarised |
+| Live test video | `BV1ZRbe6eENh` — 13-Part course; **P1 (746 s)** and **P12 (443 s, 50 cues)** are transcribed and cached; only P1 has a summary |
 
 ## 3. Status of every feature
 
@@ -51,6 +51,7 @@ agents).
 | Install proxy | shipped, routes live; **probe verified through a real proxy only by unit test** | SDD-0001 |
 | `av` 19 fix + self-repair | shipped and **verified on this machine** | SDD-0002 |
 | Multi-Part videos | **shipped**: every surface states `Part n/N`, `page` selects a Part, each Part caches as `BV…_p<N>` | SDD-0003 (accepted) |
+| Part identity round trips | **fixed** (field bug: picking P12 then 开始转写 snapped back to P1 and looked dead). Every reference the panel sends carries the Part; the service also resolves a `_p<N>` suffix | SDD-0004 (accepted) |
 | `vsp_transcript` oversize payload | **fixed**: ≤ `maxCues` (default 400, cap 2000) with a `nextStart` cursor | SDD-0003 G3 / A4 |
 | Download length guard | **shipped**: a WAV under 95 % of the Part fails the job and deletes both artefacts | SDD-0003 G4 / A6 |
 
@@ -80,6 +81,10 @@ agents).
 - `av >= 19` must keep being rejected by `status()`; the requirement lives in
   `DEFAULT_PIP_PACKAGE`.
 - The worker is single-flight; a second request queues.
+- **`meta.videoId` is a container identity, not a reference.** `BV…_p12` handed
+  back to an older `/open` meant P1 (SDD-0004). Build references with
+  `partRef`/`referenceFor` in the panel, or pass an explicit `page`. The service
+  now also reads the `_p<N>` suffix, but never rely on that alone.
 - **A BV id is `BV` + exactly 10 characters.** `parseBiliId` truncates a longer
   id, so a test fixture with 11+ characters silently becomes a different video:
   cache lookups miss every time and a cache test passes for the wrong reason.
@@ -94,14 +99,15 @@ agents).
 | [0001](sdd/0001-style-provisioning-proxy.md) | Proxy for installation and model downloads | Accepted, field-fixed |
 | [0002](sdd/0002-style-whisper-model-download.md) | `av` 19 breaks transcription; model download reliability | Accepted, root cause reproduced and fix verified |
 | [0003](sdd/0003-style-multi-part-videos.md) | Multi-Part videos, bounded transcripts, download integrity | Accepted, 16 executable criteria green |
+| [0004](sdd/0004-style-part-identity-round-trip.md) | Part identity survives every round trip | Accepted, field bug fixed, 7 criteria green |
 
 ## 7. Where to resume
 
 A cold context should be able to start without re-deriving anything:
 
 1. `git log --oneline` — SDD-0003 is committed; `git status` must be clean.
-2. `npm run check && npm test` — must be **53/53** before touching anything
-   (12 contract + 25 SDD-0001/0002 + 16 SDD-0003).
+2. `npm run check && npm test` — must be **64/64** before touching anything
+   (12 contract + 25 SDD-0001/0002 + 16 SDD-0003 + 4 picker + 7 SDD-0004).
 3. Pick work from §4. The code is read in this order: `service.mjs`
    (`open`, `transcriptText`, `runJob`), then `bili.mjs` (`parsePages`,
    `cacheKey`), then `tools.mjs`/`routes.mjs` (both go through `transcriptText`),
@@ -114,7 +120,7 @@ A cold context should be able to start without re-deriving anything:
 
 ```bash
 npm run check     # node --check every JS file
-npm test          # 53 offline tests today (12 contract + 41 SDD)
+npm test          # 64 offline tests today (12 contract + 52 SDD)
 ```
 
 Then reinstall the bundle, toggle the row, and confirm with

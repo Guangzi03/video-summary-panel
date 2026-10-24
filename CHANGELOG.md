@@ -55,6 +55,16 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **Part identity survives every round trip** (SDD-0004; the P12 field bug).
+  Selecting P12 and clicking **开始转写** snapped back to P1 and looked dead,
+  because the link box held a bare cache identity (`BV…_p12`) that carries no
+  `?p=`. `partRef()`/`referenceFor()` now build every reference the panel sends,
+  including `loadVideo()` and the **让 Agent 总结** prompt — the latter used to
+  ask the agent to summarise P1 while P12 was on screen. The service also
+  resolves a `BV…_p12` identity to P12 (explicit `page` still wins), and the 分P
+  picker label is composed per locale instead of pasting two COPY fragments
+  (`第` / `Part`) around a number. Covered by `test/sdd-part-identity.test.mjs`
+  (A1–A7) and `test/sdd-part-picker.test.mjs` (R1–R4).
 - **Transcription now works with the current `av` release.** `av` 19 changed
   `av.open()` and faster-whisper 1.2.1 then raised
   `TypeError: open() got an unexpected keyword argument 'metadata_errors'` on

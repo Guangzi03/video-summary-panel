@@ -19,8 +19,10 @@ import {
   fetchSubtitleCues,
   fetchAudioUrl,
   defaultCacheRoot,
+  parseBiliId,
   parsePartFromUrl,
   cacheKey,
+  pageFromCacheKey,
   singlePartPages,
 } from './bili.mjs';
 import { downloadAudio, prepareWav, hasFfmpeg, wavDuration } from './audio.mjs';
@@ -257,9 +259,10 @@ class Service {
   }
 
   /**
-   * Which Part a reference means: an explicit `page` wins, otherwise `?p=` in
-   * the link, otherwise P1. A pasted P7 link must open P7 without the caller
-   * having to say so a second time.
+   * Which Part a reference means (SDD-0004 §3.4): an explicit `page` wins,
+   * then `?p=` in a link, then the `_p<N>` suffix of a container identity,
+   * then P1. A pasted P7 link must open P7, and a caller that hands back the
+   * `BV…_p12` it just received must reach P12 rather than P1.
    * @param {string} input
    * @param {number} [page]
    * @returns {number}
@@ -267,7 +270,11 @@ class Service {
   requestedPage(input, page) {
     const explicit = Number(page);
     if (Number.isInteger(explicit) && explicit >= 1) return explicit;
-    return parsePartFromUrl(typeof input === 'string' ? input : '');
+    const text = typeof input === 'string' ? input : '';
+    if (/[?&]p=\d+/.test(text)) return parsePartFromUrl(text);
+    // Read the suffix from the raw text: `parseBiliId` keeps only the BV, so
+    // the Part marker would be gone by the time it is needed.
+    return pageFromCacheKey(text);
   }
 
   /**
@@ -531,7 +538,7 @@ class Service {
    */
   async writeTranscript(videoId, cues, source, context = {}) {
     const dir = await this.jobDir(videoId);
-    const page = context.page ?? pageOfId(videoId);
+    const page = context.page ?? pageFromCacheKey(videoId);
     const pages = Array.isArray(context.pages) && context.pages.length ? context.pages : singlePartPages(0);
     const transcript = {
       videoId,
@@ -1016,11 +1023,6 @@ function clock(seconds) {
   return h ? `${h}:${pad(m)}:${pad(sec)}` : `${pad(m)}:${pad(sec)}`;
 }
 
-/** The Part a cache identity encodes; P1 is the bare BV (SDD-0003 §3.2). */
-function pageOfId(videoId) {
-  const match = String(videoId || '').match(/_p(\d+)$/);
-  return match ? Number(match[1]) : 1;
-}
 
 function videoUrl(bvid, page = 1) {
   const base = `https://www.bilibili.com/video/${bvid}`;
