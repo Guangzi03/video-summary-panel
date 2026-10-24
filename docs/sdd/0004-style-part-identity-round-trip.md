@@ -129,7 +129,7 @@ reader does not inherit an unverified claim.
 | Claim in the first fix | Verified reality |
 |---|---|
 | "B站 `pages` numbering is always 1..N contiguous, so indexing by position is equivalent" | Unverified. Given sparse metadata (`page` 1, 3, 5) position-based indexing **mislabels** Parts. The revert is acceptable; the justification is an assumption and is recorded as such (N3). |
-| "`vsp_transcript` raises `value is not lossless JSON`; unrelated to this bug" | **Not reproduced.** Tool results serialise and round-trip; the only non-clean fields are `undefined` (`nextStart`, `note`), which JSON omits without error. Not carried forward as a known defect. |
+| "`vsp_transcript` raises `value is not lossless JSON`; unrelated to this bug" | **Wrong on both counts, corrected 2026-10-24.** Unrelated to the Part bug — true. "Not reproduced" — false: the Harness validates tool output with `snapshotJsonValue`, which **rejects** an own property set to `undefined`; `JSON.stringify` drops the key, which is exactly why reading the cache hid the failure. It is a real, universal defect of `vsp_transcript`, fixed under **SDD-0005**. |
 | "The cache root is mounted read-only, so the P9/P13 probe dirs cannot be deleted" | The directory is readable and owned by the user with normal permissions. The inability was almost certainly the agent sandbox, not the mount. |
 
 ## 8. Acceptance record (2026-10-24)

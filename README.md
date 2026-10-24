@@ -263,6 +263,8 @@ The prompt prefix is unchanged, so no cache invalidation is introduced.
 | `vsp_save_summary(input, overview, points?, chapters?)` | overview required; chapters are `{ start, title, summary? }` with `additionalProperties: false` | JSON: `{ ok, videoId, title, chapters, points }` |
 | `vsp_ask(input, question, quote?, start?, end?)` | question required; optional selected line and window | Markdown text: a grounded prompt built from the transcript window |
 
+Every tool body returns `jsonSafe(...)`, so its value is lossless JSON: the Harness rejects an own property holding `undefined`, which `JSON.stringify` hides — an absent value must be an absent key, not a key set to `undefined`. The same sanitizer normalises `-0`, sparse arrays and `BigInt`, which the validator also refuses (SDD-0005).
+
 `vsp_transcript` may wait for the whole transcription; its cooperative timeout is one hour. When the video has no transcript and `transcribe` is `false`, it returns a metadata-only result that says so rather than failing. It works one Part at a time: `page` selects the Part (a pasted `?p=3` link selects it automatically), each Part caches on its own key, and a result longer than `maxCues` ends with `nextStart` so the caller can continue with `start: nextStart`.
 
 #### Token impact

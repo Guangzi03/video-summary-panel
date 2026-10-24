@@ -43,7 +43,7 @@ Host service. Read `README.md` for the route, cache and tool contracts, and
 
 ```bash
 npm run check                 # node --check on every JS file
-npm test                      # offline tests (64 today: 12 contract + 52 SDD)
+npm test                      # offline tests (73 today: 12 contract + 61 SDD)
 ```
 
 For Host changes, reinstall the bundle and check, without paging the Plugin
@@ -68,6 +68,13 @@ Manager: `cordis_inspect_query` client `Slots.listSubTree` on
   from the same generation answer first.
 - The Bilibili audio stream often needs login. `cookies.txt` (Netscape format)
   in the cache root fixes it; error messages must name that path.
+- **Tool output is a wire format (ADR-0008).** The Harness validates a tool
+  result with `snapshotJsonValue`: an own property holding `undefined` fails the
+  whole call, while `JSON.stringify` drops it — so a route (and the cached file)
+  can look fine while `vsp_transcript` dies with `value is not lossless JSON`.
+  Never return a raw service object from a tool: every body is wrapped in
+  `jsonSafe()`, and an absent value must be an absent key (`...(cond ? {x} : {})`).
+  `test/sdd-lossless-tool-output.test.mjs` proves it over the real registration.
 - Normalise and sort chapters only in `saveSummary()`; tool and route callers
   both go through it.
 - Chinese UI strings live in the `COPY` table in `client.js`; keep the `zh` and

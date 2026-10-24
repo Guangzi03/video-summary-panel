@@ -256,6 +256,8 @@ dsh plugin --profile web add link:/绝对路径/video-summary-panel
 | `vsp_save_summary(input, overview, points?, chapters?)` | `overview` 必填；章节为 `{ start, title, summary? }`，且 `additionalProperties: false` | JSON：`{ ok, videoId, title, chapters, points }` |
 | `vsp_ask(input, question, quote?, start?, end?)` | `question` 必填；可选选中句与时间窗 | Markdown 文本：由该段字幕构造的有据提示词 |
 
+每个工具主体都通过 `jsonSafe(...)` 返回，保证是无损 JSON：Harness 会拒绝取值为 `undefined` 的自有属性，而 `JSON.stringify` 会把它丢掉——所以缺失必须是缺少该键，而不是键值为 `undefined`。同一个净化器也会规整 `-0`、稀疏数组与 `BigInt`，它们同样会被校验拒绝（SDD-0005）。
+
 `vsp_transcript` 可能等待整次转写，协作超时为一小时。视频没有字幕稿且 `transcribe` 为 `false` 时，它返回只含元数据、并说明情况的结果，而不是报错。它一次只处理一个分 P：`page` 指定分 P（粘贴带 `?p=3` 的链接会自动选中 P3），每个分 P 独立缓存，结果超过 `maxCues` 时以 `nextStart` 结尾，用 `start: nextStart` 继续读取。
 
 #### Token 影响

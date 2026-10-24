@@ -11,7 +11,8 @@ lives in `test/sdd-*.test.mjs`, whose test names carry the criterion ids
 | [0001](0001-style-provisioning-proxy.md) | Proxy for installation and model downloads | Accepted; three field defects fixed after first acceptance | `test/sdd-proxy.test.mjs` (A1–A9) |
 | [0002](0002-style-whisper-model-download.md) | `av` 19 breaks transcription; model download reliability | Accepted; root cause reproduced, fix verified on this machine | `test/sdd-proxy.test.mjs` (A1–A9 of SDD-0002) |
 | [0003](0003-style-multi-part-videos.md) | Multi-Part disclosure, bounded transcripts, download integrity | Accepted; a real multi-Part run still unverified | `test/sdd-multi-part.test.mjs` (A1–A7, 16 tests) |
-| [0004](0004-style-part-identity-round-trip.md) | Part identity must survive every round trip | Accepted (64/64 offline tests); the fix for the P12 field bug | `test/sdd-part-identity.test.mjs` (A1–A7), `test/sdd-part-picker.test.mjs` (R1–R4) |
+| [0004](0004-style-part-identity-round-trip.md) | Part identity must survive every round trip | Accepted (64/64 offline tests); the fix for the P12 field bug. §7's "not reproduced" row is superseded by SDD-0005 | `test/sdd-part-identity.test.mjs` (A1–A7), `test/sdd-part-picker.test.mjs` (R1–R4) |
+| [0005](0005-style-lossless-tool-output.md) | Tool payloads must be lossless JSON | Accepted; the fix for every `vsp_transcript` call failing on `BV1ZRbe6eENh?p=8` | `test/sdd-lossless-tool-output.test.mjs` (A1–A7) |
 
 Naming: `NNNN-style-<slug>.md`, kebab-case, with `-style-` separating the number
 from the topic so the id stays stable if the title changes.

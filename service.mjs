@@ -578,6 +578,9 @@ class Service {
     const window = all.filter((cue) => cue.end >= start && cue.start <= end);
     const limit = clampCues(options.maxCues);
     const cues = window.slice(0, limit);
+    // SDD-0005 §3.2: a missing value is an ABSENT key, never a key set to
+    // `undefined`. Tool results are checked against lossless JSON, which rejects
+    // an undefined-valued own property; JSON.stringify would have hidden it.
     const nextStart = window.length > limit ? window[limit].start : undefined;
     const pageTitle = video.meta.pageTitle ?? (pages[page - 1]?.part ?? '');
     const pageDuration = Number(video.meta.pageDuration || pages[page - 1]?.duration || 0);
@@ -603,12 +606,14 @@ class Service {
         source: transcript?.source ?? (cues.length ? 'cached' : 'none'),
         chapters: video.meta.chapters ?? [],
         cues,
-        nextStart,
         returned: cues.length,
         matched: window.length,
         total: all.length,
         existingSummary: video.summary ?? null,
-        note: transcript === undefined ? 'No transcript yet; call again with transcribe: true and wait for the local model.' : undefined,
+        ...(nextStart === undefined ? {} : { nextStart }),
+        ...(transcript === undefined
+          ? { note: 'No transcript yet; call again with transcribe: true and wait for the local model.' }
+          : {}),
       },
     };
     frame.text = formatTranscriptText(frame.result);

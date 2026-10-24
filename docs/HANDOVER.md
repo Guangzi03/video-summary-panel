@@ -1,6 +1,6 @@
 # Handover — current state of `bili-video-summary-panel`
 
-*Last updated: 2026-10-23 (SDD-0003 implemented). This file is the single source
+*Last updated: 2026-10-24 (SDD-0005 implemented: tool payloads are lossless JSON). This file is the single source
 of truth for "where things stand". Read it first when resuming work with a cold
 context, then follow the pointers.*
 
@@ -37,7 +37,7 @@ agents).
 | `~/.cache` | **not writable** — every worker write must stay under the cache root (`HF_HOME`, `HF_HUB_CACHE`) |
 | PyPI download speed | often slow/interrupted; user has a proxy configured in `config.json` (`http://127.0.0.1:7897`) |
 | Running Host | serves the **current** routes (`/dsh-bili-summary/proxy-prefs` → 200), so the io_uring-era generation is gone |
-| Live test video | `BV1ZRbe6eENh` — 13-Part course; **P1 (746 s)** and **P12 (443 s, 50 cues)** are transcribed and cached; only P1 has a summary |
+| Live test video | `BV1ZRbe6eENh` — 13-Part course; **P1 (746 s)**, **P8 (247 s, 31 cues)** and **P12 (443 s, 50 cues)** are transcribed and cached; P1 and P8 have summaries |
 
 ## 3. Status of every feature
 
@@ -53,6 +53,7 @@ agents).
 | Multi-Part videos | **shipped**: every surface states `Part n/N`, `page` selects a Part, each Part caches as `BV…_p<N>` | SDD-0003 (accepted) |
 | Part identity round trips | **fixed** (field bug: picking P12 then 开始转写 snapped back to P1 and looked dead). Every reference the panel sends carries the Part; the service also resolves a `_p<N>` suffix | SDD-0004 (accepted) |
 | `vsp_transcript` oversize payload | **fixed**: ≤ `maxCues` (default 400, cap 2000) with a `nextStart` cursor | SDD-0003 G3 / A4 |
+| Tool payloads are lossless JSON | **fixed** (field bug: every `vsp_transcript` call failed with `value is not lossless JSON`; `nextStart`/`note` were keys set to `undefined`). Every tool body now returns `jsonSafe(...)`, which also normalises `-0`, sparse arrays and `BigInt`; `transcriptText` omits absent fields | SDD-0005 (accepted) |
 | Download length guard | **shipped**: a WAV under 95 % of the Part fails the job and deletes both artefacts | SDD-0003 G4 / A6 |
 
 ## 4. Open work, in priority order
@@ -68,6 +69,17 @@ agents).
 3. **ADR for Part identity.** `cacheKey` (`BV` for P1, `BV…_p<N>` otherwise) is a
    durable storage decision living only in SDD-0003 §3.2. Worth an ADR when a
    third storage rule appears.
+
+## 4b. The lossless-JSON trap (SDD-0005)
+
+A tool body's return value is validated by the Harness with `snapshotJsonValue`
+(`dsh-tools` `createSuccessResult`): an own property whose value is `undefined`
+fails the **whole** call, while `JSON.stringify` drops the key silently — so the
+cached file looks valid and only the tool call dies. Never return a raw service
+object from a tool: `jsonSafe()` in `tools.mjs` wraps every `execute`, and a
+service field that may be absent must be **omitted** (`...(cond ? {x} : {})`),
+not set to `undefined`. A running Host does not pick up a `tools.mjs` edit
+until it restarts.
 
 ## 5. Known-traps checklist (each one has cost time before)
 

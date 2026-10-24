@@ -55,6 +55,17 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **`vsp_transcript` no longer fails with `value is not lossless JSON`**
+  (SDD-0005). `transcriptText()` built two conditional fields (`nextStart`,
+  `note`) as keys set to `undefined`, and the tool spread them into its return
+  value. The Harness rejects any own property holding `undefined`, while
+  `JSON.stringify` silently drops it — so the cache file looked valid and only
+  the tool call died, in **every** transcript state. An absent field is now
+  omitted, and every tool body returns `jsonSafe(...)` so a future field cannot
+  reintroduce the defect. The sanitizer also normalises `-0`, sparse arrays and
+  `BigInt`, which the Harness rejects (or `JSON.stringify` throws on), so a
+  future field cannot smuggle one through. Covered by
+  `test/sdd-lossless-tool-output.test.mjs` (A1–A7).
 - **Part identity survives every round trip** (SDD-0004; the P12 field bug).
   Selecting P12 and clicking **开始转写** snapped back to P1 and looked dead,
   because the link box held a bare cache identity (`BV…_p12`) that carries no

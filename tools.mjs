@@ -105,6 +105,64 @@ const askParameters = {
 const jsonOutput = { schema: { type: 'json' }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value, null, 2) }] };
 
 /**
+ * Copy a value into something the Harness will accept as tool output.
+ *
+ * The Harness validates every successful tool body with `snapshotJsonValue`
+ * (SDD-0005 §1.1), which rejects an own property whose value is `undefined` —
+ * a state `JSON.stringify` silently hides, so a cached file can look fine while
+ * the tool call fails. Tool bodies therefore never hand a raw service result to
+ * the Harness: every value passes through here first.
+ *
+ * Rules (SDD-0005 §3.1):
+ * - an `undefined`-valued object property is dropped (JSON has no `undefined`);
+ * - an `undefined` array item, or a hole, becomes `null` so positions are kept;
+ * - a non-finite number (`NaN`, `±Infinity`) becomes `null`, its JSON form;
+ * - `-0` becomes `0`, because `snapshotJsonValue` rejects negative zero;
+ * - a `BigInt` becomes its decimal string, since JSON cannot carry one;
+ * - every other value is copied unchanged.
+ *
+ * The last three are not defensive noise: `snapshotJsonValue` rejects `-0`
+ * outright and throws on a BigInt, so a naive copy would reproduce the very
+ * failure this function exists to prevent (SDD-0005 A7).
+ * @param {unknown} value any value a tool body wants to return
+ * @returns {unknown} a JSON-safe deep copy
+ */
+export function jsonSafe(value) {
+  if (value === undefined) return null;
+  if (typeof value === 'bigint') return value.toString();
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return null;
+    return Object.is(value, -0) ? 0 : value;
+  }
+  if (value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) {
+    // `map` keeps holes as holes; indexing makes them explicit `null` items.
+    return Array.from({ length: value.length }, (_, index) => jsonSafe(value[index]));
+  }
+  if (value instanceof Date) return value.toISOString();
+  const copy = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (item === undefined) continue;
+    copy[key] = jsonSafe(item);
+  }
+  return copy;
+}
+
+/**
+ * Wrap one tool definition so its body's value is always lossless JSON
+ * (SDD-0005 §3.1, A5). Wrapping at registration keeps the rule in one place,
+ * so a tool added later cannot bypass it.
+ * @param {{ name: string, execute: Function }} definition
+ * @returns {any} the definition with a sanitized `execute`
+ */
+function sanitized(definition) {
+  return {
+    ...definition,
+    execute: async (...args) => jsonSafe(await definition.execute(...args)),
+  };
+}
+
+/**
  * Register the tools.
  * @param {import('@deepseek-ai/cordis').Context} ctx
  * @param {import('./service.mjs').Service} service
@@ -115,8 +173,7 @@ export function registerTools(ctx, service) {
 
   const defineTool = resolveDefineTool();
   return ctx.effect(function* () {
-    yield tools.register(
-      defineTool({
+    yield tools.register(sanitized(defineTool({
         name: 'vsp_status',
         description:
           'Report the Bilibili video-summary panel status: whether the local faster-whisper environment is ready, the cache directory, and the configured Whisper model. Pass `input` to also get the Part list of one video and which Parts are already transcribed.',
@@ -129,10 +186,9 @@ export function registerTools(ctx, service) {
         output: jsonOutput,
         execute: async (args) => service.status({ input: args?.input }),
       }),
-    );
+    ));
 
-    yield tools.register(
-      defineTool({
+    yield tools.register(sanitized(defineTool({
         name: 'vsp_transcript',
         description:
           'Open a Bilibili video and return its timed transcript for summarising. Uses the uploader subtitle track when present; otherwise downloads the audio and transcribes it locally with faster-whisper (the first run installs the environment and Whisper model, which can take several minutes). Works one Part at a time: for a multi-Part video the first line states "Part n/N", the length of that Part and the collection total, and `page` selects another Part (each Part caches separately). The result is bounded: at most `maxCues` cues (default 400) plus `nextStart` when more remain — continue with start: nextStart. Read the cues, then call vsp_save_summary so the panel shows the summary.',
@@ -155,10 +211,9 @@ export function registerTools(ctx, service) {
           return { ...view.result, text: view.text };
         },
       }),
-    );
+    ));
 
-    yield tools.register(
-      defineTool({
+    yield tools.register(sanitized(defineTool({
         name: 'vsp_save_summary',
         description:
           'Store the summary of a Bilibili video in the video-summary panel, replacing any previous summary. Call it after reading the transcript from vsp_transcript. For a multi-Part video the summary describes the Part you read: pass the same `page`. Every chapter start must be a time that appears in the transcript.',
@@ -182,10 +237,9 @@ export function registerTools(ctx, service) {
           return { ok: true, videoId: video.meta.videoId, title: video.meta.title, chapters: record.chapters.length, points: record.points.length };
         },
       }),
-    );
+    ));
 
-    yield tools.register(
-      defineTool({
+    yield tools.register(sanitized(defineTool({
         name: 'vsp_ask',
         description:
           'Answer a question about a Bilibili video (optionally scoped to one selected transcript line or time range) using the cached transcript. Useful when the user asks about a specific passage of a video they opened in the panel.',
@@ -196,7 +250,7 @@ export function registerTools(ctx, service) {
         },
         execute: async (args) => ({ prompt: await service.askWithAgent(args, async (prompt) => prompt) }),
       }),
-    );
+    ));
   }, 'vsp.tools');
 }
 

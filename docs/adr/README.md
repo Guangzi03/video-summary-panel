@@ -14,6 +14,7 @@ append a new record and link the old one.
 | [0005](0005-agent-writes-summary.md) | The agent writes summaries; the panel renders and exports them | Accepted |
 | [0006](0006-theme-tokens-and-owned-styles.md) | Theme tokens only; no Client package imports | Accepted |
 | [0007](0007-proxy-scope-and-precedence.md) | The install proxy reaches `pip` and the model download only | Accepted |
+| [0008](0008-tool-output-is-a-wire-format.md) | Tool output is a lossless-JSON wire format; no raw service object escapes a tool | Accepted |
 
 Reverse-chronological context worth knowing before reading them: the plugin was
 built for the Web profile, not as a package in the Harness monorepo, so it
