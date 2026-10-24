@@ -55,6 +55,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **Chapter times keep the transcript's precision** (SDD-0006). `saveSummary`
+  rounded every chapter start to whole seconds, so the agent's honest `186.12`
+  was stored as `186` and the chapter no longer pointed at the cue it described
+  — on every summary on this machine, by up to 0.7 s. Starts now keep cue
+  precision (noise trimmed to 3 decimals, negatives clamped), the tool hands the
+  value through instead of rounding first, and `?t=` export links carry the
+  fraction. Covered by `test/sdd-chapter-precision.test.mjs` (A1–A6).
 - **`vsp_transcript` no longer fails with `value is not lossless JSON`**
   (SDD-0005). `transcriptText()` built two conditional fields (`nextStart`,
   `note`) as keys set to `undefined`, and the tool spread them into its return

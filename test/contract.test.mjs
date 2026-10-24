@@ -198,12 +198,16 @@ test('summaries are normalised, sorted, and exportable as Markdown', async (t) =
       { start: -5, title: '为什么总结', summary: '动机。' },
     ],
   });
-  assert.deepEqual(saved.chapters.map((chapter) => chapter.start), [0, 300]);
+  // SDD-0006: a chapter start keeps the transcript's precision. This assertion
+  // used to read `[0, 300]`, because normalisation rounded 300.4 — which is
+  // exactly the drift that moved every chapter off the cue it describes.
+  assert.deepEqual(saved.chapters.map((chapter) => chapter.start), [0, 300.4]);
   const markdown = await service.exportMarkdown(BV);
   assert.match(markdown, /^---\ntitle: "测试视频"/);
   assert.match(markdown, /## 一句话总结/);
-  assert.match(markdown, /\?t=300/);
-  assert.match(markdown, /### \[5:00\]\(.*\?t=300\) 本机转写/);
+  assert.match(markdown, /\?t=300\.4/);
+  // The label still floors to whole seconds for reading.
+  assert.match(markdown, /### \[5:00\]\(.*\?t=300\.4\) 本机转写/);
 });
 
 test('notes attach to a cue and disappear on delete', async (t) => {

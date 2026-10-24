@@ -886,9 +886,12 @@ class Service {
     const record = {
       ...summary,
       videoId,
+      // Chapter starts keep the transcript's precision (SDD-0006). Rounding to
+      // whole seconds moved every chapter off the cue it describes: the agent
+      // reports `186.12`, a real cue start, and the panel then linked to 186.
       chapters: Array.isArray(summary.chapters)
         ? summary.chapters
-            .map((chapter) => ({ ...chapter, start: Math.max(0, Math.round(Number(chapter.start) || 0)) }))
+            .map((chapter) => ({ ...chapter, start: normalizeStart(chapter.start) }))
             .sort((left, right) => left.start - right.start)
         : [],
       updatedAt: Date.now(),
@@ -1032,6 +1035,22 @@ function clock(seconds) {
 function videoUrl(bvid, page = 1) {
   const base = `https://www.bilibili.com/video/${bvid}`;
   return Number(page) > 1 ? `${base}?p=${page}` : base;
+}
+
+/**
+ * Normalise a chapter start (SDD-0006 §3.1).
+ *
+ * Keeps the transcript's own precision — a cue start of `186.12` stays
+ * `186.12` — while removing floating-point noise and clamping negatives. The
+ * single rounding is to 3 decimals, because cue times are rounded to 2 by
+ * `shapeCues` and one extra digit absorbs arithmetic like `0.1 + 0.2`.
+ * @param {unknown} value a chapter start in seconds
+ * @returns {number}
+ */
+export function normalizeStart(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number <= 0) return 0;
+  return Math.round(number * 1000) / 1000;
 }
 
 /**

@@ -55,6 +55,7 @@ agents).
 | `vsp_transcript` oversize payload | **fixed**: ≤ `maxCues` (default 400, cap 2000) with a `nextStart` cursor | SDD-0003 G3 / A4 |
 | Tool payloads are lossless JSON | **fixed** (field bug: every `vsp_transcript` call failed with `value is not lossless JSON`; `nextStart`/`note` were keys set to `undefined`). Every tool body now returns `jsonSafe(...)`, which also normalises `-0`, sparse arrays and `BigInt`; `transcriptText` omits absent fields | SDD-0005 (accepted) |
 | Download length guard | **shipped**: a WAV under 95 % of the Part fails the job and deletes both artefacts | SDD-0003 G4 / A6 |
+| Chapter time precision | **fixed**: `saveSummary` no longer rounds to whole seconds, so a chapter start still equals the cue it describes (`186.12`, not `186`). Summaries already on disk keep rounded starts until re-saved | SDD-0006 (accepted) |
 
 ## 4. Open work, in priority order
 
@@ -112,14 +113,16 @@ until it restarts.
 | [0002](sdd/0002-style-whisper-model-download.md) | `av` 19 breaks transcription; model download reliability | Accepted, root cause reproduced and fix verified |
 | [0003](sdd/0003-style-multi-part-videos.md) | Multi-Part videos, bounded transcripts, download integrity | Accepted, 16 executable criteria green |
 | [0004](sdd/0004-style-part-identity-round-trip.md) | Part identity survives every round trip | Accepted, field bug fixed, 7 criteria green |
+| [0005](sdd/0005-style-lossless-tool-output.md) | Tool payloads are lossless JSON | Accepted, field bug fixed, 9 criteria green |
+| [0006](sdd/0006-style-chapter-time-precision.md) | Chapter times keep the transcript's precision | Accepted, 6 criteria green |
 
 ## 7. Where to resume
 
 A cold context should be able to start without re-deriving anything:
 
 1. `git log --oneline` — SDD-0003 is committed; `git status` must be clean.
-2. `npm run check && npm test` — must be **64/64** before touching anything
-   (12 contract + 25 SDD-0001/0002 + 16 SDD-0003 + 4 picker + 7 SDD-0004).
+2. `npm run check && npm test` — must be **79/79** before touching anything
+   (12 contract + 67 SDD across SDD-0001..0006).
 3. Pick work from §4. The code is read in this order: `service.mjs`
    (`open`, `transcriptText`, `runJob`), then `bili.mjs` (`parsePages`,
    `cacheKey`), then `tools.mjs`/`routes.mjs` (both go through `transcriptText`),
@@ -132,7 +135,7 @@ A cold context should be able to start without re-deriving anything:
 
 ```bash
 npm run check     # node --check every JS file
-npm test          # 64 offline tests today (12 contract + 52 SDD)
+npm test          # 79 offline tests today (12 contract + 67 SDD)
 ```
 
 Then reinstall the bundle, toggle the row, and confirm with

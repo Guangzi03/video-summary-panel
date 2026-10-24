@@ -43,7 +43,7 @@ Host service. Read `README.md` for the route, cache and tool contracts, and
 
 ```bash
 npm run check                 # node --check on every JS file
-npm test                      # offline tests (73 today: 12 contract + 61 SDD)
+npm test                      # offline tests (79 today: 12 contract + 67 SDD)
 ```
 
 For Host changes, reinstall the bundle and check, without paging the Plugin
@@ -76,7 +76,9 @@ Manager: `cordis_inspect_query` client `Slots.listSubTree` on
   `jsonSafe()`, and an absent value must be an absent key (`...(cond ? {x} : {})`).
   `test/sdd-lossless-tool-output.test.mjs` proves it over the real registration.
 - Normalise and sort chapters only in `saveSummary()`; tool and route callers
-  both go through it.
+  both go through it. `normalizeStart()` keeps the transcript's precision
+  (SDD-0006): never round a chapter start to whole seconds — it must stay equal
+  to the cue start it describes.
 - Chinese UI strings live in the `COPY` table in `client.js`; keep the `zh` and
   `en` entries parallel.
 - Do not delete anything under `~/.dsh/bili-summary-panel` that you did not

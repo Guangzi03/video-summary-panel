@@ -13,6 +13,7 @@ lives in `test/sdd-*.test.mjs`, whose test names carry the criterion ids
 | [0003](0003-style-multi-part-videos.md) | Multi-Part disclosure, bounded transcripts, download integrity | Accepted; a real multi-Part run still unverified | `test/sdd-multi-part.test.mjs` (A1–A7, 16 tests) |
 | [0004](0004-style-part-identity-round-trip.md) | Part identity must survive every round trip | Accepted (64/64 offline tests); the fix for the P12 field bug. §7's "not reproduced" row is superseded by SDD-0005 | `test/sdd-part-identity.test.mjs` (A1–A7), `test/sdd-part-picker.test.mjs` (R1–R4) |
 | [0005](0005-style-lossless-tool-output.md) | Tool payloads must be lossless JSON | Accepted; the fix for every `vsp_transcript` call failing on `BV1ZRbe6eENh?p=8` | `test/sdd-lossless-tool-output.test.mjs` (A1–A7) |
+| [0006](0006-style-chapter-time-precision.md) | Chapter times keep the transcript's precision | Accepted; `186.12` no longer becomes `186` | `test/sdd-chapter-precision.test.mjs` (A1–A6) |
 
 Naming: `NNNN-style-<slug>.md`, kebab-case, with `-style-` separating the number
 from the topic so the id stays stable if the title changes.

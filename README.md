@@ -269,6 +269,8 @@ Every tool body returns `jsonSafe(...)`, so its value is lossless JSON: the Harn
 
 #### Token impact
 
+Chapter starts keep the transcript's own precision (a cue at `186.12` is stored as `186.12`, not rounded to `186`), so a chapter still points at the line it summarises; labels and `?t=` deep links follow (SDD-0006).
+
 Fixed schema cost for four tools, plus the transcript text on each `vsp_transcript` call — a 30-minute video is roughly 8–15 thousand characters of cues. `maxCues` (default 400) caps one call's payload, and narrowing `start`/`end` bounds it further when a follow-up only needs one section.
 
 #### KV cache impact
@@ -300,7 +302,7 @@ These are current constraints, not a backlog.
 <details>
 <summary>Maintainer's working context — click to expand</summary>
 
-This note is not authoritative; [`docs/HANDOVER.md`](docs/HANDOVER.md) is the current-state page. Verification so far: `npm test` (64 offline tests — 12 contract + 52 SDD, covering proxy precedence and masking, the probe travelling through the proxy, worker env isolation, the `av` readiness gate, the transcript pipeline, Part disclosure, bounded transcript payloads, the download-length guard, and Part identity across every panel-to-Host round trip), a real `faster-whisper` transcription of a 12-minute Bilibili video (88 cues, `BV1ZRbe6eENh`), a real summary written back through `vsp_save_summary` (10 chapters, 13 points, every chapter within ±3 s of a real cue), `ffmpeg` conversion, and a live proxy-precedence check. Not yet verified: the rendered panel in a browser (including the Part selector), an install through a live proxy, and a 20–40 minute multi-Part video end to end.
+This note is not authoritative; [`docs/HANDOVER.md`](docs/HANDOVER.md) is the current-state page. Verification so far: `npm test` (79 offline tests — 12 contract + 67 SDD, covering proxy precedence and masking, the probe travelling through the proxy, worker env isolation, the `av` readiness gate, the transcript pipeline, Part disclosure, bounded transcript payloads, the download-length guard, Part identity across every panel-to-Host round trip, lossless tool output against the Harness's own validator, and chapter-time precision), a real `faster-whisper` transcription of a 12-minute Bilibili video (88 cues, `BV1ZRbe6eENh`), a real summary written back through `vsp_save_summary` (10 chapters, 13 points, every chapter within ±3 s of a real cue), `ffmpeg` conversion, and a live proxy-precedence check. Not yet verified: the rendered panel in a browser (including the Part selector), an install through a live proxy, and a 20–40 minute multi-Part video end to end.
 
 Two places where the implementation disagreed with an earlier description, corrected before this document was written: a dead `/save` route and a `/diagnostics` route were removed (summaries are written only through `vsp_save_summary`), and `status()` now re-probes the provisioned Python so readiness survives a Host restart.
 

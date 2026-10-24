@@ -224,13 +224,13 @@ export function registerTools(ctx, service) {
           const record = await service.saveSummary(video.meta.videoId, {
             overview: args.overview,
             points: Array.isArray(args.points) ? args.points : [],
-            chapters: (args.chapters ?? [])
-              .map((chapter) => ({
-                start: Math.max(0, Math.round(Number(chapter.start) || 0)),
-                title: String(chapter.title || ''),
-                summary: String(chapter.summary || ''),
-              }))
-              .sort((a, b) => a.start - b.start),
+            chapters: (args.chapters ?? []).map((chapter) => ({
+              // Pass the time through: the service owns normalisation, so the
+              // agent's cue-precision value is what gets stored (SDD-0006 G2).
+              start: chapter.start,
+              title: String(chapter.title || ''),
+              summary: String(chapter.summary || ''),
+            })),
             model: 'agent',
             createdAt: Date.now(),
           });
