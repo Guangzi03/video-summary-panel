@@ -47,9 +47,11 @@ release candidate yet — the plugin is installed from a local path into the use
   the sidebar tab (`dsh.client.inject`) and the cache (every `summary.json`
   parses). It exits 1 if any surface fails, and its wording distinguishes a 404
   (an older Host generation — restart DSH) from a refused connection (the Host is
-  not running). Written after a 2025-10-25 restart came back with the plugin
+  not running). Written after a 2026-10-25 restart came back with the plugin
   silently absent: routes 404 and no `vsp_*` tools, while `git status` was clean
-  and all 94 tests passed.
+  and the whole suite passed (94 at the time). Its S2 line reports
+  *configuration* — it reads `tools.mjs` and the profile patch from disk — and
+  says so; only S1 talks to the running Host.
 - `test/sdd-post-restart-selfcheck.test.mjs` (9 tests), the executable
   specification for SDD-0010.
 

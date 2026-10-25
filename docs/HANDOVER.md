@@ -71,8 +71,8 @@ curl -s 'http://127.0.0.1:3080/dsh-bili-summary/status?input=BV1ZRbe6eENh'
 | First-run provisioning | **fixed**: `python.mjs` called three proxy helpers it never imported, so every install without an existing venv died in seconds. Now imports them, and a test executes the real `installVenv` | SDD-0007 |
 | `av` 19 fix + self-repair | shipped and **verified on this machine** | SDD-0002 |
 | Installation-location independence | **fixed**: three hard-coded `/usr/lib/node_modules/@deepseek-ai/dsh` paths (`tools.mjs`, `proxy.mjs`, one test) replaced by discovery. Verified offline, and a synthetic alternate prefix was resolved from `DSH_INSTALL_ROOT` and preferred; a real second installation was not available | SDD-0009, ADR-0009 |
-| Guarded Context properties | **fixed and verified live** (2025-10-26): reading `ctx.app` inside `apply` threw `cannot get property "app" without inject` and aborted the Host half while the Client half stayed healthy. `contextAnchors()` now reads only `ctx.root`, under a guard; `npm run selfcheck` reports **4/4** and `Tool.listTools` lists all four `vsp_*` after a restart | SDD-0009 correction, `test/sdd-context-inject.test.mjs` |
-| Post-restart self-check | **new**: `npm run selfcheck` (`tools/selfcheck.mjs`) reports four surfaces — Host generation, agent tools, sidebar tab, cache — and exits 1 on any failure. Written after the 2025-10-25 restart that left the plugin silently absent with a clean tree | SDD-0010 |
+| Guarded Context properties | **fixed and verified live** (2026-10-25): reading `ctx.app` inside `apply` threw `cannot get property "app" without inject` and aborted the Host half while the Client half stayed healthy. `contextAnchors()` now reads only `ctx.root`, under a guard; `npm run selfcheck` reports **4/4** and `Tool.listTools` lists all four `vsp_*` after a restart | SDD-0009 correction, `test/sdd-context-inject.test.mjs` |
+| Post-restart self-check | **new**: `npm run selfcheck` (`tools/selfcheck.mjs`) reports four surfaces — Host generation, agent tools, sidebar tab, cache — and exits 1 on any failure. Written after the 2026-10-25 restart that left the plugin silently absent with a clean tree | SDD-0010 |
 
 ## 4. Open work, in priority order
 
@@ -138,7 +138,7 @@ of phase 1 and deliberately deferred.
   One command, four lines — S1 Host generation (route 200, `totalPages: 13` for
   the probe video), S2 Agent tools (bundle row enabled, four `vsp_*` names),
   S3 Sidebar tab (`dsh.client.inject`), S4 Cache (every `summary.json` parses) —
-  and a non-zero exit when any fails. On 2025-10-25 a restart came back with the
+  and a non-zero exit when any fails. On 2026-10-25 a restart came back with the
   plugin *silently absent*: routes 404 and no `vsp_*` tools, while `git status`
   was clean and the suite passed. That is an old generation, not a code fault. A
   session started **before** the restart keeps the tool list it began with, so a
@@ -199,25 +199,28 @@ of phase 1 and deliberately deferred.
 | [0006](sdd/0006-style-chapter-time-precision.md) | Chapter times keep the transcript's precision | Accepted, 6 criteria green |
 | [0007](sdd/0007-style-provisioning-must-run.md) | Provisioning must actually run | Accepted, field defect fixed, 5 criteria green |
 | [0008](sdd/0008-style-undefined-rule-spans-agent-code.md) | The undefined rule spans agent code, not only tools | Accepted (documentation only) |
+| [0009](sdd/0009-style-no-harness-install-path.md) | The plugin must not depend on where the Harness is installed | Accepted, then **corrected**: the discovery read a guarded `Context` property and aborted activation. 7 + 5 criteria green |
+| [0010](sdd/0010-style-post-restart-selfcheck.md) | A restart must be verifiable in one command | Accepted; live-restart gap closed with a 4/4 run. 9 criteria green |
 
 ## 7. Source map (what lives where, and why)
 
-Line counts as of phase 1, so a cold reader can tell a big file from a small one
-before opening it:
+Line counts checked 2026-10-25, so a cold reader can tell a big file from a small
+one before opening it:
 
 | File | Lines | Holds |
 |---|---|---|
 | `service.mjs` | ~1195 | The `Service` class: job queue, `open`, `transcriptText`, `runJob`, `saveSummary`, notes, export. **Every operation lives here** (ADR-0001) |
 | `client.js` | ~1293 | The browser bundle: tab body, five pages, `partRef`/`referenceFor`, `switchPart`, the `COPY` table (zh/en must stay parallel) |
 | `bili.mjs` | ~310 | Bilibili REST: `parseBiliId`, `parsePartFromUrl`, `cacheKey`, `pageFromCacheKey`, `parsePages`, subtitles, DASH audio |
-| `proxy.mjs` | ~298 | Proxy parse/mask/precedence, `pipArgsWithProxy`, `workerEnv`, `testProxy` |
-| `tools.mjs` | ~272 | The four `vsp_*` tools, `jsonSafe` + `sanitized()` wrapper, `resolveDefineTool` |
+| `proxy.mjs` | 294 | Proxy parse/mask/precedence, `pipArgsWithProxy`, `workerEnv`, `testProxy` |
+| `tools.mjs` | 507 | The four `vsp_*` tools, `buildToolDefinitions`, `jsonSafe` + `sanitized()`, and **all Harness-package discovery**: `harnessModuleSearchPaths`, `loadHarnessModule`, `contextAnchors` |
 | `python.mjs` | ~268 | Provisioning: `probePython`, `findPython`, `installVenv`, `installMicromamba` |
 | `audio.mjs` | ~228 | Download with progress, ffmpeg → 16 kHz WAV, mediabunny fallback, `wavDuration` |
 | `routes.mjs` | ~142 | The 11 HTTP routes under `/dsh-bili-summary` |
 | `transcribe-source.mjs` / `transcribe.py` | ~109 / 93 | The worker. **The Host runs the embedded string, not the file** |
 | `index.mjs` | ~37 | Host entry; provides `node:child_process` to `service.mjs` |
-| `tools/check-docs.mjs` | ~100 | Documentation checks: links, anchors, README parity. Run by `npm run check` |
+| `tools/check-docs.mjs` | 98 | Documentation checks: links, anchors, README parity. Run by `npm run check` |
+| `tools/selfcheck.mjs` | 196 | `npm run selfcheck`: four surfaces (Host generation, tool config, sidebar injection, cache) after a restart (SDD-0010) |
 
 Two invariants no test currently guards — check them by hand when touching them:
 

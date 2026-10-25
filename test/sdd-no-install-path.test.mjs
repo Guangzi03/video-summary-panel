@@ -112,7 +112,7 @@ test('A1 no tracked file hard-codes a Harness installation path', async () => {
 // A2 — resolution works with no install root and no dsh on PATH
 // ---------------------------------------------------------------------------
 
-test('A2 defineTool resolves without DSH_INSTALL_ROOT and without dsh on PATH', () => {
+test('A2 defineTool resolves with no install root configured', () => {
   const saved = {
     root: process.env.DSH_INSTALL_ROOT,
     path: process.env.PATH,

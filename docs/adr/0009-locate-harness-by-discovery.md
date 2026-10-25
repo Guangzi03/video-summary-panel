@@ -1,7 +1,7 @@
 # ADR-0009 — Locate Harness packages by discovery, never by a fixed path
 
 Status: Accepted
-Date: 2025-10-25
+Date: 2026-10-25
 Supersedes: nothing. Related: [ADR-0004](0004-http-routes-not-session-events.md)
 
 ## Context
@@ -63,3 +63,27 @@ what was tried and how to fix it.
   layout.
 - Discovery is memoised for the process lifetime; `resolveDefineTool.reset()`
   exists for tests only.
+
+## Correction 2026-10-25 — the Context contributes almost nothing
+
+The decision above is unchanged, but one input to it was wrong. The original
+implementation read the Cordis `Context` chain to find a `baseDir`:
+
+```js
+for (const context of [ctx, ctx?.root, ctx?.app, ctx?.app?.root, ctx?.config]) { … }
+```
+
+Inside `apply` those reads throw. With a declared `inject`, Cordis guards every
+service property: `ctx.app` and `ctx.baseDir` both raise
+`cannot get property "…" without inject`, and `ctx.fiber.baseDir` is undefined.
+Only `ctx.root` is readable without a grant, and on a plain context even that
+carries no `baseDir`.
+
+The throw aborted activation, so the Host half never registered a route or a
+tool while the Client half loaded normally — a working tab beside 404s.
+
+Discovery therefore no longer depends on the Context at all. `contextAnchors()`
+reads only `ctx.root`, guards every access, and is explicitly best-effort; the
+environment, the plugin directory, the running entry point and the `dsh` on
+`PATH` carry resolution. That is the same decision, minus a candidate source
+that never worked and could only fail loudly.

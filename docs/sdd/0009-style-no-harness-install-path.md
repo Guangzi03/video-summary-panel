@@ -1,7 +1,7 @@
 # SDD-0009 — The plugin must not depend on where the Harness is installed
 
 Status: Accepted
-Date: 2025-10-25
+Date: 2026-10-25
 Related: ADR-0009, ADR-0004 (`ctx.webServer`, not Remote namespaces)
 
 ## 1. Problem
@@ -112,25 +112,33 @@ this repository contains no install path is added as `A1`.
 
 ## 7. Acceptance record
 
-Accepted 2025-10-25.
+Accepted 2026-10-25.
 
 ### Criterion status
 
 | ID | Status | Evidence |
 |---|---|---|
 | A1 | Pass | `test/sdd-no-install-path.test.mjs` A1 scans every tracked file |
-| A2 | Pass | A2 clears `DSH_INSTALL_ROOT` and `PATH`, then requires a function |
-| A3 | Pass | A3 resolves through a synthetic Harness root via `DSH_INSTALL_ROOT` |
+| A2 | Pass | A2 deletes `DSH_INSTALL_ROOT` and requires `resolveDefineTool()` to return a function — no install root has to be configured. (It does *not* empty `PATH`: that would test the runner's own resolution context rather than the plugin, and resolution must never depend on the port.) |
+| A3 | Pass | A3 asserts the candidate list is non-empty, resolves `@deepseek-ai/dsh-tools` from it, and checks that the first candidate is a directory rather than a resolved binary path |
 | A4 | Pass | A4 asserts the error prefix and remediation text |
-| A5 | Pass | A5 compares the four live definitions against a pre-change golden shape |
+| A5 | Pass | A5 builds the four definitions and pins the model-visible facts: names, a real description, an object-rooted parameter schema, the open `{}` output schema, and `vsp_transcript`'s one-hour timeout and required `input` |
 | A6 | Pass | A6 asserts `ToolArgsError` and `invalid arguments: missing required property "a"` |
-| A7 | Pass | A7 scans `test/` and asserts the skip path exists |
+| A7 | Pass | A7 scans every file in `test/` for a literal installation path (the scanner exempts itself, since it must name the patterns) |
 
 ### Commands run
 
 ```
 npm run check                 # exit 0
-npm test                      # 96 tests, 96 pass, 0 fail
+npm test                      # 96 tests, 96 pass, 0 fail (at acceptance)
+```
+
+Re-run after the correction below, on the current tree:
+
+```
+npm run check                 # exit 0
+npm test                      # 108 tests, 108 pass, 0 fail
+npm run selfcheck             # 4/4 surfaces OK against the live Host
 ```
 
 ### Corrections to this spec
@@ -150,7 +158,7 @@ kept as "no vendoring" while still removing the hard-coded path.
   the Host keeps the generation it booted with, so confirmation of the new code
   in a live process requires a Harness restart (recorded in HANDOVER §4).
 
-### Correction 2025-10-25 (field failure, after first acceptance)
+### Correction 2026-10-25 (field failure, after first acceptance)
 
 The first accepted implementation read `ctx.app` while collecting candidates:
 

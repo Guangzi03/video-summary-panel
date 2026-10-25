@@ -1,14 +1,14 @@
 # SDD-0010 — A restart must be verifiable in one command
 
-Status: Draft
-Date: 2025-10-25
+Status: Accepted (2026-10-25: the live-restart gap closed — see §7)
+Date: 2026-10-25
 Related: SDD-0003 (the `/transcript` route used as the generation probe),
 ADR-0004 (`ctx.webServer` routes), HANDOVER §8 (§5 trap: a running Host keeps
 the module generation it booted with)
 
 ## 1. Problem
 
-On 2025-10-25 an operator restarted DSH and asked the agent to continue. The
+On 2026-10-25 an operator restarted DSH and asked the agent to continue. The
 plugin was **silently absent**: `/dsh-bili-summary/status` and `/transcript` both
 answered **404**, and the agent's tool list held none of the four `vsp_*` tools.
 Nothing about the plugin had changed — `git status` was clean at `a020dce`,
@@ -99,7 +99,7 @@ truth, and says so.
 
 ## 7. Acceptance record
 
-Status of the criteria after implementation (2025-10-25):
+Status of the criteria after implementation (2026-10-25):
 
 | ID | Status | Evidence |
 |---|---|---|
@@ -139,10 +139,41 @@ caught by `node --check` (a backtick inside a template literal while writing
 S2's message), which is why `npm run check` now syntax-checks
 `tools/selfcheck.mjs` too.
 
-**Manually unverified:** that the four surfaces read as PASS on a Host that has
-actually restarted with this plugin loaded — the machine was still on the old
-generation when this was written, so S2–S4 passing is configuration truth, not
-proof the four tools are bound ``in the agent``. The first restart after this
-commit closes that gap; A8's documentation pointers are already in place. Test
-counts elsewhere in the docs that quote "94" were not rewritten, since that
-figure describes phase 1's acceptance and the current suite is 103.
+### Correction 2026-10-25 (the manual gap is closed, and S2 was overclaiming)
+
+**The gap is closed.** On 2026-10-25 the operator freed port 3080 and started a
+fresh Host. `npm run selfcheck` then reported **4/4** on the live process:
+
+```
+PASS  S1 Host generation  —  /status answers 200 for BV1ZRbe6eENh (totalPages 13)
+PASS  S2 Agent tools      —  …
+PASS  S3 Sidebar tab      —  dsh.client.inject names both sidebar packages
+PASS  S4 Cache            —  9 summary.json parse
+4/4 surfaces OK — the plugin is live
+```
+
+and `Tool.listTools` listed all four `vsp_*` tools, with `vsp_status` returning
+13 Parts, `pythonReady: true` and the proxy config. So the four surfaces do read
+as PASS on a Host that actually restarted with the plugin loaded.
+
+**S2's wording was wrong and has been corrected.** It used to print
+`bundle enabled; registers vsp_status, …` while the running Host bound none of
+them — in the very state this spec was written for, where S1 answered 404. S2
+reads `tools.mjs` and the profile patch from disk, so it can only prove
+*configuration*; saying "registers" reported that as a live registration, which
+is the false positive the script exists to prevent. It now says so explicitly and
+points at `cordis_inspect_query` `Tool.listTools` for the live binding. The same
+wording was corrected in `README.md` and `README.zh.md`.
+
+**A second correction, and the reason this spec was not enough.** The 404 that
+prompted SDD-0010 had *two* causes stacked. The first was `EADDRINUSE` on port
+3080 — a previous Host still holding it, which left `webServer` pending and took
+`web-runtime`, `client-hmr`, `open-in-app` and this plugin down together. After
+the port was freed, the real error surfaced: `cannot get property "app" without
+inject`, a bug this project introduced in SDD-0009 (see that spec's correction).
+So a 404 from these routes is not on its own evidence of a stale generation —
+read `~/.dsh/logs/` first. HANDOVER §5 now says this.
+
+Test counts elsewhere in the docs that quote "94" were not rewritten at the time
+(that figure described phase 1's acceptance); they have since been reconciled,
+and the suite is 108 today.
