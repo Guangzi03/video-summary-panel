@@ -99,6 +99,50 @@ truth, and says so.
 
 ## 7. Acceptance record
 
-Not yet accepted: the executable specification
-(`test/sdd-post-restart-selfcheck.test.mjs`) is written first and is expected to
-fail until `tools/selfcheck.mjs` exists.
+Status of the criteria after implementation (2025-10-25):
+
+| ID | Status | Evidence |
+|---|---|---|
+| A1 | Met | `package.json` `scripts.selfcheck`; A1 test asserts the exact command |
+| A2 | Met | A2 tests: 404 → `OLD generation` + "Restart DSH"; released port → `Host not running`; wrong Part count → observed value printed |
+| A3 | Met | A3 test over an absent row, `disabled: true`, and the enabled layout |
+| A4 | Met | A4 test reads `TOOL_NAMES` and requires all four names in the output |
+| A5 | Met | A5 test asserts the live `package.json` injects both sidebar packages and S3 passes |
+| A6 | Met | A6 test fails on `{not json` and passes on one valid summary |
+| A7 | Met | A7 test: exit 0 all-pass, exit 1 with `3/4 surfaces OK` |
+| A8 | Met | A8 test asserts HANDOVER names `npm run selfcheck` and `SDD-0010` |
+
+Commands run:
+
+```
+node --test test/sdd-post-restart-selfcheck.test.mjs   # 9 tests, 9 pass
+npm run check                                          # syntax + doc links, 0 broken
+npm test                                               # 103 tests, 103 pass
+```
+
+Live run on the operator's machine, in the failing state this spec was written
+for (`~/.dsh/profiles/web`, real cache):
+
+```
+FAIL  S1 Host generation  —  404 ... the running Host is an OLD generation. Restart DSH
+PASS  S2 Agent tools      —  bundle enabled; registers vsp_status, vsp_transcript, vsp_save_summary, vsp_ask
+PASS  S3 Sidebar tab      —  dsh.client.inject names both sidebar packages
+PASS  S4 Cache            —  9 summary.json parse under ~/.dsh/bili-summary-panel
+3/4 surfaces OK — restart DSH, then start a fresh session
+```
+
+That is the diagnostic power intended: three surfaces prove the disk is fine
+while S1 alone identifies the stale Host.
+
+Corrections made while implementing: none to §5. One implementation bug was
+caught by `node --check` (a backtick inside a template literal while writing
+S2's message), which is why `npm run check` now syntax-checks
+`tools/selfcheck.mjs` too.
+
+**Manually unverified:** that the four surfaces read as PASS on a Host that has
+actually restarted with this plugin loaded — the machine was still on the old
+generation when this was written, so S2–S4 passing is configuration truth, not
+proof the four tools are bound ``in the agent``. The first restart after this
+commit closes that gap; A8's documentation pointers are already in place. Test
+counts elsewhere in the docs that quote "94" were not rewritten, since that
+figure describes phase 1's acceptance and the current suite is 103.
