@@ -1,7 +1,7 @@
 # Handover — current state of `bili-video-summary-panel`
 
-*Last updated: 2026-10-24 (after the DSH restart that activated SDD-0005 and
-SDD-0006, and after SDD-0007 fixed a dead first-run install). This file is the single source of truth for "where things stand".
+*Last updated: 2026-10-24 (SDD-0008: the undefined-JSON rule also binds
+agent-written code — this is documentation, not a plugin fix). This file is the single source of truth for "where things stand".
 Read it first when resuming work with a cold context, then follow the pointers.*
 
 ## 1. What this project is
@@ -95,6 +95,15 @@ curl -s 'http://127.0.0.1:3080/dsh-bili-summary/status?input=BV1ZRbe6eENh'
   call, while `JSON.stringify` drops it — so a cached file and a route can look
   fine while `vsp_transcript` dies with `value is not lossless JSON`. Every body
   is wrapped in `jsonSafe()`; an absent value must be an absent key.
+- **The same rule binds the agent's own code (SDD-0008).** Two different failures
+  sound alike, and reading the wrong one sends you hunting in the plugin:
+  - `tool "vsp_transcript" returned invalid output: value is not lossless JSON`
+    — **our** tool body is at fault; look at `tools.mjs`/`service.mjs`.
+  - `code run failed (invalid-output): program completion must be lossless JSON`
+    — the **agent's** code returned an object with an `undefined`-valued key,
+    e.g. `return { …, nextStart: r.nextStart }` when `nextStart` is absent from
+    the result (it is omitted by design). The plugin is fine; the tool call in
+    the log succeeded. One field session hit this and recovered on retry.
 - **`meta.videoId` is a container identity, not a reference.** `BV…_p12` must not
   be handed back to mean "P1" (SDD-0004). Build references with
   `partRef`/`referenceFor` in the panel, or pass an explicit `page`. The service
@@ -129,14 +138,15 @@ curl -s 'http://127.0.0.1:3080/dsh-bili-summary/status?input=BV1ZRbe6eENh'
 | [0005](sdd/0005-style-lossless-tool-output.md) | Tool payloads are lossless JSON | Accepted, field bug fixed, 9 criteria green |
 | [0006](sdd/0006-style-chapter-time-precision.md) | Chapter times keep the transcript's precision | Accepted, 6 criteria green |
 | [0007](sdd/0007-style-provisioning-must-run.md) | Provisioning must actually run | Accepted, field defect fixed, 5 criteria green |
+| [0008](sdd/0008-style-undefined-rule-spans-agent-code.md) | The undefined rule spans agent code, not only tools | Accepted (documentation only) |
 
 ## 7. Where to resume
 
 A cold context should be able to start without re-deriving anything:
 
-1. `git log --oneline` — the last commit is SDD-0006; `git status` must be clean.
-2. `npm run check && npm test` — must be **84/84** before touching anything
-   (12 contract + 72 SDD across SDD-0001..0007).
+1. `git log --oneline` — the last commit is SDD-0008; `git status` must be clean.
+2. `npm run check && npm test` — must be **87/87** before touching anything
+   (12 contract + 75 SDD across SDD-0001..0008).
 3. Confirm the live Host is current:
    `curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:3080/dsh-bili-summary/transcript?videoId=BV1ZRbe6eENh_p8'`
    must print `200`.
@@ -155,7 +165,7 @@ A cold context should be able to start without re-deriving anything:
 
 ```bash
 npm run check     # node --check every JS file
-npm test          # 84 offline tests today (12 contract + 72 SDD)
+npm test          # 87 offline tests today (12 contract + 75 SDD)
 ```
 
 Then reinstall the bundle, toggle the row, restart DSH, and confirm with

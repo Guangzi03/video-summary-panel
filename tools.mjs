@@ -78,7 +78,12 @@ const summaryParameters = {
     required: true,
     description: 'One-paragraph conclusion that leads with the answer, in the video language.',
   },
-  points: { type: 'array', items: { type: 'string' }, description: '5-12 self-contained key points, most important first.' },
+  points: {
+    type: 'array',
+    items: { type: 'string' },
+    description:
+      'Self-contained key points, most important first. There is no fixed count: choose as many as the video actually needs — a dense 30-minute talk may justify more than a short clip — but do not drop important content to hit a number.',
+  },
   chapters: {
     type: 'array',
     items: {

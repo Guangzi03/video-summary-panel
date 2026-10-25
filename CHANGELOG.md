@@ -53,6 +53,13 @@ All notable changes to this project are documented here. The format follows
   installed before the change. pip timeouts raised to 30 minutes.
 - Install failures now name the proxy state (`已尝试代理 …` / `未配置代理`).
 
+### Changed
+
+- **The `points` guidance for `vsp_save_summary` is no longer a fixed 5-12**
+  (SDD-0008). Video length and density vary, and a hard cap pushed the agent to
+  drop real content to hit a number; the description now says to choose as many
+  as the video needs.
+
 ### Fixed
 
 - **First-run install no longer crashes** (SDD-0007). `python.mjs` called

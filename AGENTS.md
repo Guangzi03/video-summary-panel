@@ -43,7 +43,7 @@ Host service. Read `README.md` for the route, cache and tool contracts, and
 
 ```bash
 npm run check                 # node --check on every JS file
-npm test                      # offline tests (84 today: 12 contract + 72 SDD)
+npm test                      # offline tests (87 today: 12 contract + 75 SDD)
 ```
 
 For Host changes, reinstall the bundle and check, without paging the Plugin
@@ -75,6 +75,10 @@ Manager: `cordis_inspect_query` client `Slots.listSubTree` on
   Never return a raw service object from a tool: every body is wrapped in
   `jsonSafe()`, and an absent value must be an absent key (`...(cond ? {x} : {})`).
   `test/sdd-lossless-tool-output.test.mjs` proves it over the real registration.
+  **The same rule binds agent-written code (SDD-0008):** `program completion must
+  be lossless JSON` means the *agent's* returned object carried an `undefined`
+  (e.g. `nextStart: r.nextStart` when the key is absent), not that the tool
+  failed — a tool failure says `tool "…" returned invalid output`.
 - Normalise and sort chapters only in `saveSummary()`; tool and route callers
   both go through it. `normalizeStart()` keeps the transcript's precision
   (SDD-0006): never round a chapter start to whole seconds — it must stay equal
