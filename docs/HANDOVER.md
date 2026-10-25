@@ -71,6 +71,7 @@ curl -s 'http://127.0.0.1:3080/dsh-bili-summary/status?input=BV1ZRbe6eENh'
 | First-run provisioning | **fixed**: `python.mjs` called three proxy helpers it never imported, so every install without an existing venv died in seconds. Now imports them, and a test executes the real `installVenv` | SDD-0007 |
 | `av` 19 fix + self-repair | shipped and **verified on this machine** | SDD-0002 |
 | Installation-location independence | **fixed**: three hard-coded `/usr/lib/node_modules/@deepseek-ai/dsh` paths (`tools.mjs`, `proxy.mjs`, one test) replaced by discovery. Verified offline, and a synthetic alternate prefix was resolved from `DSH_INSTALL_ROOT` and preferred; a real second installation was not available | SDD-0009, ADR-0009 |
+| Guarded Context properties | **fixed and verified live** (2025-10-26): reading `ctx.app` inside `apply` threw `cannot get property "app" without inject` and aborted the Host half while the Client half stayed healthy. `contextAnchors()` now reads only `ctx.root`, under a guard; `npm run selfcheck` reports **4/4** and `Tool.listTools` lists all four `vsp_*` after a restart | SDD-0009 correction, `test/sdd-context-inject.test.mjs` |
 | Post-restart self-check | **new**: `npm run selfcheck` (`tools/selfcheck.mjs`) reports four surfaces — Host generation, agent tools, sidebar tab, cache — and exits 1 on any failure. Written after the 2025-10-25 restart that left the plugin silently absent with a clean tree | SDD-0010 |
 
 ## 4. Open work, in priority order
