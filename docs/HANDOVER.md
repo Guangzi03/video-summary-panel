@@ -1,8 +1,13 @@
 # Handover — current state of `bili-video-summary-panel`
 
-*Last updated: 2026-10-24 (SDD-0008: the undefined-JSON rule also binds
-agent-written code — this is documentation, not a plugin fix). This file is the single source of truth for "where things stand".
-Read it first when resuming work with a cold context, then follow the pointers.*
+*Last updated: 2026-10-25, at the end of development phase 1. This file is the
+single source of truth for "where things stand". Read it first when resuming
+work with a cold context, then follow the pointers.*
+
+> **Phase 1 is complete.** Every feature listed in §3 is shipped, the offline
+> suite is green (87 tests), and the plugin has been used on real videos: 13
+> transcripts and 9 summaries exist on this machine. What remains is the list in
+> §4 — none of it blocks normal use.
 
 ## 1. What this project is
 
@@ -36,8 +41,8 @@ agents).
 | Transcriber venv | `~/.dsh/bili-summary-panel/venv-py3`: **av 18.1.0 + faster-whisper 1.2.1** (rebuilt 2026-10-23 with the `av<19` pin) |
 | `~/.cache` | **not writable** — every worker write must stay under the cache root (`HF_HOME`, `HF_HUB_CACHE`) |
 | PyPI download speed | often slow/interrupted; user has a proxy configured in `config.json` (`http://127.0.0.1:7897`) |
-| Running Host | **current generation, verified 2026-10-24 after a restart**: `/transcript` answers 200, `/status?input=…` returns `totalPages: 13` and `transcribedPages: [1, 8, 9, 12]`, and the payload carries **no `undefined` keys** |
-| Live test video | `BV1ZRbe6eENh` — 13-Part course (total 8563 s). Cached: **P1** (746 s, 88 cues, summary), **P8** (247 s, 31 cues, summary with corrected chapter times), **P9** (1654 s, 176 cues, no summary), **P12** (443 s, 50 cues, no summary) |
+| Running Host | **current generation, re-verified 2026-10-25**: `/transcript` answers 200, `/status?input=…` returns `totalPages: 13` and `transcribedPages: [1, 3, 8, 9, 11, 12]`, and the payload carries **no `undefined` keys** |
+| Live test video | `BV1ZRbe6eENh` — 13-Part course (total 8563 s). Six Parts are transcribed: **P1** (746 s, 88 cues, summary), **P3** (804 s, 99 cues, summary), **P8** (247 s, 31 cues, summary, chapter times hand-corrected), **P9** (1654 s, 176 cues, no summary), **P11** (72 cues, summary), **P12** (443 s, 50 cues, no summary). `_p2` holds metadata only (a Part opened, never transcribed) |
 
 Which Parts are transcribed can be read without the panel:
 
@@ -49,10 +54,10 @@ curl -s 'http://127.0.0.1:3080/dsh-bili-summary/status?input=BV1ZRbe6eENh'
 
 | Feature | State | Spec / evidence |
 |---|---|---|
-| Right-Sidebar tab, five pages, player sync | shipped; **browser appearance never verified** | README |
+| Right-Sidebar tab, five pages, player sync | shipped; the panel itself was reviewed in both themes (2026-10-24). No session has recorded clicking a cue and watching the embedded player follow | README |
 | Bilibili metadata, subtitles, chapters | shipped | `bili.mjs`, contract tests |
-| Local transcription (faster-whisper) | shipped and **verified on real 27-minute audio**: P9 produced 176 cues at `source: asr` covering 99.9 % of the Part, with the prepared WAV measuring 1653.1 s against a 1654 s `pageDuration` | SDD-0002, SDD-0003 G4 |
-| Multi-Part videos | **shipped and exercised on real data**: four Parts of one course are cached independently (`BV…`, `_p8`, `_p9`, `_p12`) and `/status` reports them | SDD-0003, SDD-0004 |
+| Local transcription (faster-whisper) | shipped and **verified on real audio**: 13 transcripts, every one `source: asr`. The longest, P9, produced 176 cues over 1653 s (27 min, 99.9 % coverage) with the prepared WAV measuring 1653.1 s against a 1654 s `pageDuration` | SDD-0002, SDD-0003 G4 |
+| Multi-Part videos | **shipped and exercised on real data**: six Parts of one course are cached independently (`BV…`, `_p3`, `_p8`, `_p9`, `_p11`, `_p12`), 5 of the 13 transcripts are Part-scoped, and `/status` reports them | SDD-0003, SDD-0004 |
 | Part identity round trips | **fixed** (field bug: picking P12 then 开始转写 snapped back to P1 and looked dead) | SDD-0004 |
 | Agent-written summaries | shipped and **verified end to end**: 9 summaries exist on disk, including multi-Part (`BV1ZRbe6eENh` P1/P3/P8/P11) and single-Part videos. In a batch of four sessions — three on one afternoon (2026-10-24, ~13:02–13:52) and the fourth the next morning (10-25 02:35), under 26 h apart — every one produced a summary; P3 came through the panel's 让 Agent 总结. One session hit the agent-side failure recorded in SDD-0008 and recovered on retry. P8's chapter times were hand-corrected after SDD-0006 | SDD-0005, SDD-0006, SDD-0008 |
 | Chapter time precision | **fixed**: `saveSummary` keeps cue precision (`186.12`, not `186`) | SDD-0006 |
@@ -66,13 +71,14 @@ curl -s 'http://127.0.0.1:3080/dsh-bili-summary/status?input=BV1ZRbe6eENh'
 
 ## 4. Open work, in priority order
 
-1. **Manual, user-owned — what is left.**
-   - Both themes and the 分P selector have been looked at by the user (verified
-     2026-10-24); re-check only if the panel's CSS changes.
-   - **让 Agent 总结** now works end to end: four sessions in one overnight batch
-     (three on 2026-10-24 afternoon, one on 10-25 morning, under 26 h apart), all
-     producing summaries. One hit the agent-side `program completion` failure
-     recorded in SDD-0008 and recovered on retry.
+Nothing here blocks normal use; all of it was reviewed with the user at the end
+of phase 1 and deliberately deferred.
+
+1. **Player seek sync — unrecorded, so unconfirmed.** Clicking a cue posts `seek`
+   to the Bilibili iframe (`client.js` `seek()`), and the code path is exercised
+   by nothing but a human watching. No session has reported doing it, in either
+   direction, so it is neither known-good nor known-broken. Worth one look
+   whenever the transcript page is next open.
 2. **P1's stored summary still has rounded chapter starts** (`0, 300, …`): it was
    written before SDD-0006. Re-run the agent, or apply the same correction P8
    received. No code migrates old summaries (SDD-0006 §5) — P8 was fixed by hand.
@@ -148,7 +154,8 @@ curl -s 'http://127.0.0.1:3080/dsh-bili-summary/status?input=BV1ZRbe6eENh'
 
 A cold context should be able to start without re-deriving anything:
 
-1. `git log --oneline` — the last commit is SDD-0008; `git status` must be clean.
+1. `git log --oneline` — the last commit closes phase 1; `git status` must be
+   clean.
 2. `npm run check && npm test` — must be **87/87** before touching anything
    (12 contract + 75 SDD across SDD-0001..0008).
 3. Confirm the live Host is current:
