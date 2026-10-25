@@ -42,7 +42,7 @@ Host service. Read `README.md` for the route, cache and tool contracts, and
 ## Verify before reporting done
 
 ```bash
-npm run check                 # node --check on every JS file
+npm run check                 # node --check on every JS file, then tools/check-docs.mjs
 npm test                      # offline tests (87 today: 12 contract + 75 SDD)
 ```
 

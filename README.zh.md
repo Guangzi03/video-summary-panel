@@ -299,6 +299,6 @@ dsh plugin --profile web add link:/绝对路径/video-summary-panel
 
 写这份文档前修正了两处实现与早先描述不符的地方：删掉了形同虚设的 `/save` 路由与 `/diagnostics` 路由（总结只经 `vsp_save_summary` 写入）；`status()` 现在会重新探测已准备好的 Python，使就绪状态在 Host 重启后依然正确。
 
-发布检查：`npm run check`、`npm test`，然后重装 bundle，并用 `cordis_inspect_query` 确认标签页与四个工具。
+发布检查：`npm run check`（语法检查与文档链接检查）、`npm test`，然后重装 bundle，并用 `cordis_inspect_query` 确认标签页与四个工具。
 
 </details>

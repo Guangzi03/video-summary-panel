@@ -47,7 +47,7 @@ registry; treat this file as the maintenance contract.
 ## Before you commit
 
 ```bash
-npm run check     # syntax of every JS file
+npm run check     # syntax of every JS file + documentation links
 npm test          # 87 offline tests (contract + SDD specs)
 ```
 

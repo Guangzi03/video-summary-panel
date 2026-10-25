@@ -1,8 +1,10 @@
 # Handover — current state of `bili-video-summary-panel`
 
-*Last updated: 2026-10-25, at the end of development phase 1. This file is the
-single source of truth for "where things stand". Read it first when resuming
-work with a cold context, then follow the pointers.*
+*Last updated: 2026-10-25, end of development phase 1. This file is the single
+source of truth for "where things stand". Read it first when resuming work with
+a cold context, then follow the pointers. Sections 7–10 exist so a context that
+has lost the conversation can still find code, diagnose a failure, change things
+safely, and check that the prose still matches the machine.*
 
 > **Phase 1 is complete.** Every feature listed in §3 is shipped, the offline
 > suite is green (87 tests), and the plugin has been used on real videos: 13
@@ -150,7 +152,97 @@ of phase 1 and deliberately deferred.
 | [0007](sdd/0007-style-provisioning-must-run.md) | Provisioning must actually run | Accepted, field defect fixed, 5 criteria green |
 | [0008](sdd/0008-style-undefined-rule-spans-agent-code.md) | The undefined rule spans agent code, not only tools | Accepted (documentation only) |
 
-## 7. Where to resume
+## 7. Source map (what lives where, and why)
+
+Line counts as of phase 1, so a cold reader can tell a big file from a small one
+before opening it:
+
+| File | Lines | Holds |
+|---|---|---|
+| `service.mjs` | ~1195 | The `Service` class: job queue, `open`, `transcriptText`, `runJob`, `saveSummary`, notes, export. **Every operation lives here** (ADR-0001) |
+| `client.js` | ~1293 | The browser bundle: tab body, five pages, `partRef`/`referenceFor`, `switchPart`, the `COPY` table (zh/en must stay parallel) |
+| `bili.mjs` | ~310 | Bilibili REST: `parseBiliId`, `parsePartFromUrl`, `cacheKey`, `pageFromCacheKey`, `parsePages`, subtitles, DASH audio |
+| `proxy.mjs` | ~298 | Proxy parse/mask/precedence, `pipArgsWithProxy`, `workerEnv`, `testProxy` |
+| `tools.mjs` | ~272 | The four `vsp_*` tools, `jsonSafe` + `sanitized()` wrapper, `resolveDefineTool` |
+| `python.mjs` | ~268 | Provisioning: `probePython`, `findPython`, `installVenv`, `installMicromamba` |
+| `audio.mjs` | ~228 | Download with progress, ffmpeg → 16 kHz WAV, mediabunny fallback, `wavDuration` |
+| `routes.mjs` | ~142 | The 11 HTTP routes under `/dsh-bili-summary` |
+| `transcribe-source.mjs` / `transcribe.py` | ~109 / 93 | The worker. **The Host runs the embedded string, not the file** |
+| `index.mjs` | ~37 | Host entry; provides `node:child_process` to `service.mjs` |
+| `tools/check-docs.mjs` | ~100 | Documentation checks: links, anchors, README parity. Run by `npm run check` |
+
+Two invariants no test currently guards — check them by hand when touching them:
+
+- `transcribe.py` and the string in `transcribe-source.mjs` must be identical.
+  Verify with:
+  `node --input-type=module -e "import PY from './transcribe-source.mjs'; import {readFile} from 'node:fs/promises'; console.log(PY === await readFile('transcribe.py','utf8'))"`
+  (true as of phase 1).
+- The `zh` and `en` halves of `COPY` in `client.js` must have the same keys.
+
+## 8. Diagnosing a failure: which layer is it?
+
+Read the **exact** error text before opening the plugin. Each of these has
+happened at least once, and they feel alike:
+
+| Symptom | Layer | Where to look |
+|---|---|---|
+| `tool "vsp_xxx" returned invalid output: value is not lossless JSON` | our tool body | `tools.mjs` / `service.mjs` — SDD-0005 |
+| `code run failed (invalid-output): program completion must be lossless JSON` | the **agent's** own code | not the plugin; SDD-0008 |
+| A route answers 404 although it is on disk | an old Host generation | restart DSH; probe `/transcript` |
+| `pipArgsWithProxy is not defined` | `python.mjs` imports | SDD-0007 |
+| `audio incomplete` / `音频不完整` | download / Part duration | `runJob`'s guard; check `pageDuration` |
+| Transcript ends early but no error | wrong Part | SDD-0004; compare `page` with the link's `?p=` |
+| Chapter times are whole seconds | old summary written before SDD-0006 | re-run the agent |
+| Panel shows P1 after picking another Part | an old `client.js` generation | browser reload + bundle toggle |
+
+## 9. How to change something safely
+
+The rules in [`AGENTS.md`](../AGENTS.md) are binding; this is the short form for
+a cold start:
+
+1. A **feature or field defect** gets a spec in `docs/sdd/NNNN-style-<slug>.md`
+   first, then `test/sdd-<slug>.test.mjs` written to fail, then the
+   implementation, then an acceptance record appended to the spec.
+2. A **user-visible change** updates, in one commit: this file, both READMEs,
+   `CHANGELOG.md` under `[Unreleased]`, the SDD index row, and an ADR if a
+   principle changed.
+3. Never edit an accepted ADR or an accepted SDD criterion in place — supersede
+   it and say so (SDD-0005 §7 → SDD-0004 §7's row is the worked example).
+4. Verify with `npm run check && npm test`. `check` already runs the
+   documentation link checks described in §10.
+
+## 10. Verifying the documentation itself
+
+Prose drifts silently — a renamed section, a deleted file, a stale count. One
+command catches the mechanical half:
+
+```bash
+npm run check:docs      # node tools/check-docs.mjs
+# links: 79 checked, 0 broken
+# README parity: ok (26 headings)
+```
+
+It fails (exit 1) on a broken relative link, a missing anchor, or a README pair
+whose heading structures diverge, and it names the file and target. The same
+checks are importable: `checkLinks()` and `checkReadmeParity()` in
+[`tools/check-docs.mjs`](../tools/check-docs.mjs).
+
+The half it cannot check is **whether a number still matches the machine**. For
+any figure a document quotes, re-derive it:
+
+| Claim | Re-derive with |
+|---|---|
+| test counts | `npm test` (last line: `ℹ pass N`) |
+| transcribed Parts | `curl -s 'http://127.0.0.1:3080/dsh-bili-summary/status?input=<BV>'` |
+| how many summaries / transcripts exist | list `~/.dsh/bili-summary-panel/videos/*/summary.json` |
+| the venv's av / faster-whisper versions | `ls ~/.dsh/bili-summary-panel/venv-py3/lib/*/site-packages/` |
+| which Host generation runs | `curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:3080/dsh-bili-summary/transcript?videoId=BV1ZRbe6eENh_p8'` |
+
+Every documentation bug found late in phase 1 was of the second kind: a stale
+test count, a stale Parts list, a file claimed unverified after it had been
+verified. When in doubt, ask the machine.
+
+## 11. Where to resume
 
 A cold context should be able to start without re-deriving anything:
 
@@ -172,11 +264,12 @@ A cold context should be able to start without re-deriving anything:
    the README pair, `CHANGELOG.md` and (if a principle changed) an ADR in the
    same commit.
 
-## 8. Release checklist
+## 12. Release checklist
 
 ```bash
-npm run check     # node --check every JS file
+npm run check     # node --check every JS file + doc link/anchor checks
 npm test          # 87 offline tests today (12 contract + 75 SDD)
+npm run check:docs # documentation only: links, anchors, README pair parity
 ```
 
 Then reinstall the bundle, toggle the row, restart DSH, and confirm with

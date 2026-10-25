@@ -306,6 +306,6 @@ This note is not authoritative; [`docs/HANDOVER.md`](docs/HANDOVER.md) is the cu
 
 Two places where the implementation disagreed with an earlier description, corrected before this document was written: a dead `/save` route and a `/diagnostics` route were removed (summaries are written only through `vsp_save_summary`), and `status()` now re-probes the provisioned Python so readiness survives a Host restart.
 
-Release checklist: `npm run check`, `npm test`, then reinstall the bundle and confirm the tab and the four tools in `cordis_inspect_query`.
+Release checklist: `npm run check` (syntax plus documentation link checks), `npm test`, then reinstall the bundle and confirm the tab and the four tools in `cordis_inspect_query`.
 
 </details>

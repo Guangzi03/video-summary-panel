@@ -13,6 +13,11 @@ release candidate yet — the plugin is installed from a local path into the use
 
 ### Added
 
+- **`tools/check-docs.mjs` and `npm run check:docs`** — the documentation checks
+  that were previously a hand-typed command: every relative link and anchor
+  resolves, and the README pair keeps an identical heading structure. `npm run
+  check` now runs it, so documentation drift fails the same command as a syntax
+  error.
 - **Multi-Part videos** (SDD-0003). Every surface now states the Part in scope:
   `vsp_transcript` text opens with `Part 3/13 «P3 …» · 本 P 11:40 · 全集 2:22:43`,
   `vsp_status` reports `pages` / `totalPages` / `transcribedPages`, and the panel
