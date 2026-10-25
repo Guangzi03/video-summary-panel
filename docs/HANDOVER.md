@@ -7,7 +7,7 @@ has lost the conversation can still find code, diagnose a failure, change things
 safely, and check that the prose still matches the machine.*
 
 > **Phase 1 is complete.** Every feature listed in §3 is shipped, the offline
-> suite is green (103 tests), and the plugin has been used on real videos: 13
+> suite is green (108 tests), and the plugin has been used on real videos: 13
 > transcripts and 9 summaries exist on this machine. What remains is the list in
 > §4 — none of it blocks normal use.
 
@@ -109,6 +109,25 @@ of phase 1 and deliberately deferred.
   literal path reappears. One distinction cost a round of test failures: a path
   *derived* by resolving the `dsh` symlink on `PATH` is discovery and fine; a
   path *typed into the source* is the defect.
+- **Never read a guarded `Context` property inside `apply`** (SDD-0009
+  correction). With a declared `inject`, Cordis guards **every** service
+  property: `ctx.app` throws `cannot get property "app" without inject`,
+  `ctx.baseDir` throws the same way, and `ctx.fiber.baseDir` is undefined. Only
+  `ctx.root` is readable without a grant. A throw here aborts `apply`, and the
+  symptom is deceptive — the **Client half still loads** (the tab appears in
+  `Slots.listSubTree` with `active: true`) while the Host half registers no
+  routes and no tools, so `/dsh-bili-summary/*` answers 404 and `Tool.listTools`
+  has no `vsp_*`. `contextAnchors()` is the only place allowed to touch the
+  Context, and it is best-effort on purpose. Fake object contexts hide this
+  entirely: `test/sdd-context-inject.test.mjs` builds a **real** `Context` with
+  the plugin's own `inject` list because that is the only way to reproduce it.
+- **A 404 from our routes is not proof the plugin is stale.** Check the startup
+  log in `~/.dsh/logs/` first: `outcome: { kind: 'pending', missing: ['webServer'] }`
+  on several plugins at once (`web-runtime`, `client-hmr`, `open-in-app`, and
+  ours) means `webServer` never came up, usually because of
+  `EADDRINUSE … 127.0.0.1:3080` — a previous Host still holding the port. Kill it,
+  confirm `ss -ltn | grep 3080` is empty, then start. Restarting without freeing
+  the port reproduces the same 404.
 - **A running Host keeps the module generation it booted with.** Editing
   `routes.mjs`/`service.mjs`/`tools.mjs` changes nothing until DSH restarts.
   Never read a 404 on a new route as a bug before checking whether an old route
@@ -276,8 +295,8 @@ A cold context should be able to start without re-deriving anything:
 
 1. `git log --oneline` — the last commit closes phase 1; `git status` must be
    clean.
-2. `npm run check && npm test` — must be **103/103** before touching anything
-   (12 contract + 91 SDD across SDD-0001..0010).
+2. `npm run check && npm test` — must be **108/108** before touching anything
+   (12 contract + 96 SDD across SDD-0001..0010).
 3. Confirm the live Host is current:
    `curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:3080/dsh-bili-summary/transcript?videoId=BV1ZRbe6eENh_p8'`
    must print `200`. Prefer `npm run selfcheck` (SDD-0010), which covers the
@@ -297,7 +316,7 @@ A cold context should be able to start without re-deriving anything:
 
 ```bash
 npm run check     # node --check every JS file + doc link/anchor checks
-npm test          # 103 offline tests today (12 contract + 91 SDD)
+npm test          # 108 offline tests today (12 contract + 96 SDD)
 npm run check:docs # documentation only: links, anchors, README pair parity
 ```
 

@@ -149,3 +149,47 @@ kept as "no vendoring" while still removing the hard-coded path.
 - The plugin was reinstalled and the four tools re-listed after the change, but
   the Host keeps the generation it booted with, so confirmation of the new code
   in a live process requires a Harness restart (recorded in HANDOVER §4).
+
+### Correction 2025-10-25 (field failure, after first acceptance)
+
+The first accepted implementation read `ctx.app` while collecting candidates:
+
+```js
+for (const context of [ctx, ctx?.root, ctx?.app, ctx?.app?.root, ctx?.config]) { … }
+```
+
+Inside `apply`, a Cordis `Context` guards **every** service property. With the
+plugin's declared `inject: ['tools', 'webServer']`, that read threw
+
+```
+cannot get property "app" without inject
+```
+
+which aborted `apply` entirely. The symptom presented as a *host-half only*
+failure: the Client half registered its tab (`active: true` in the Slot tree)
+while `/dsh-bili-summary/*` answered 404 and no `vsp_*` tool existed. It was
+briefly misdiagnosed as a stale Host generation; the startup log's
+`fiberState: 0` with `outcome: { kind: 'pending', missing: ['webServer'] }` —
+shared by `web-runtime`, `client-hmr`, `open-in-app` and `directory-picker` —
+pointed at `EADDRINUSE` on port 3080 instead, and only after the port was freed
+did the real trap error surface.
+
+A second probe showed the trap is broader than `app`: `ctx.baseDir` and
+`ctx.fiber.baseDir` are equally guarded or undefined, and only `ctx.root` is
+readable without a service grant.
+
+Why 103 green tests missed it: every test fed plain object fakes, and a fake
+Context accepts property reads the real one rejects.
+
+**Fixed** by `contextAnchors()`: it reads only `ctx.root`, guards each access,
+and is explicitly best-effort — resolution no longer depends on the Context at
+all, falling back to `DSH_INSTALL_ROOT`, `DSH_PROFILE_DIR`, the plugin
+directory, the running entry point, and the `dsh` on `PATH`. `registerTools` also
+reads `ctx.tools` under a guard so a service-ordering problem reports a clear
+message.
+
+`test/sdd-context-inject.test.mjs` (A1–A5) builds a **real** `Context` with the
+plugin's own `inject` list, which is the only way to reproduce the guard; it was
+verified to fail with the original code (`cannot get property "app" without
+inject`) and pass with the fix. A4 additionally scans the source for unguarded
+guarded-property reads.

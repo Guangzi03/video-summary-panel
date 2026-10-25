@@ -45,12 +45,21 @@ Host service. Read `README.md` for the route, cache and tool contracts, and
    `loadHarnessModule()` in `tools.mjs`. Never type `/usr/lib/node_modules/…` or
    any other installation path into the source or a test;
    `test/sdd-no-install-path.test.mjs` A1 fails the build if you do.
+9. **Never read a guarded `Context` property inside `apply`** (SDD-0009
+   correction). With a declared `inject`, `ctx.app` and even `ctx.baseDir` throw
+   `cannot get property "…" without inject`; only `ctx.root` is readable. A throw
+   aborts activation while the **Client half still loads**, so you see a working
+   tab beside 404 routes and a missing tool list — easy to misread as a stale
+   Host. `contextAnchors()` is the only place allowed to touch the Context.
+   `test/sdd-context-inject.test.mjs` uses a real `Context` for that reason;
+   plain-object fakes cannot reproduce the guard, which is how 103 green tests
+   missed it.
 
 ## Verify before reporting done
 
 ```bash
 npm run check                 # node --check on every JS file, then tools/check-docs.mjs
-npm test                      # offline tests (103 today: 12 contract + 91 SDD)
+npm test                      # offline tests (108 today: 12 contract + 96 SDD)
 ```
 
 For Host changes, reinstall the bundle and check, without paging the Plugin

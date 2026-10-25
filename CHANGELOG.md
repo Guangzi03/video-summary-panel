@@ -7,9 +7,22 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 **Development phase 1 is complete.** Every feature described below is shipped
-and exercised on real videos; the offline suite is 103 tests. Nothing here is a
+and exercised on real videos; the offline suite is 108 tests. Nothing here is a
 release candidate yet — the plugin is installed from a local path into the user's
 `web` profile, not published.
+
+### Fixed
+
+- **The Host half could fail to load inside `apply`** (SDD-0009 correction).
+  `harnessModuleSearchPaths()` read `ctx.app`, which Cordis guards: with
+  `inject: ['tools','webServer']` it threw `cannot get property "app" without
+  inject`, aborting activation. The tab still appeared (the Client half loaded
+  normally) while every `/dsh-bili-summary/*` route answered 404 and no `vsp_*`
+  tool was bound — a misleading "stale generation" symptom. Discovery now reads
+  only `ctx.root`, under a guard, and no longer depends on the Context at all;
+  `registerTools` reads `ctx.tools` under a guard too.
+  `test/sdd-context-inject.test.mjs` (A1–A5) reproduces the guard with a real
+  `Context`, verified to fail against the original code.
 
 ### Added
 

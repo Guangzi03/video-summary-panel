@@ -19,6 +19,43 @@ const HARNESS_TOOLS_PACKAGE = '@deepseek-ai/dsh-tools';
 let defineToolFn;
 
 /**
+ * Paths a Cordis `Context` can contribute as resolution anchors.
+ *
+ * Inside `apply` virtually every Context property is guarded: with a declared
+ * `inject`, reading `ctx.baseDir` or `ctx.app` throws
+ * `cannot get property "<name>" without inject`, and `ctx.fiber.baseDir` is
+ * undefined. Only `ctx.root` is reachable without a service grant, so this
+ * returns whatever it can read and nothing more.
+ *
+ * Every access is guarded. This runs during activation, and a plugin must never
+ * fail to load because a discovery step made assumptions about the Context
+ * (SDD-0009; the 2025-10-25 field failure was exactly this).
+ * @param {object} [ctx]
+ * @returns {string[]} readable path anchors, possibly empty
+ */
+function contextAnchors(ctx) {
+  const anchors = [];
+  const add = (value) => {
+    if (typeof value === 'string' && value.length > 0 && !anchors.includes(value)) anchors.push(value);
+  };
+  try {
+    const root = ctx?.root;
+    if (root) {
+      for (const key of ['baseDir', 'baseUrl']) {
+        try {
+          add(root[key]);
+        } catch {
+          /* guarded, or simply absent */
+        }
+      }
+    }
+  } catch {
+    /* `root` is not reachable; the environment routes below do not need it */
+  }
+  return anchors;
+}
+
+/**
  * Directories a Harness module may be resolved *from*, most specific first.
  *
  * This is the whole point of SDD-0009: a profile-installed bundle is not a
@@ -29,7 +66,8 @@ let defineToolFn;
  * falls back to the environment the Harness itself sets.
  *
  * Order:
- * 1. the `Context` chain, which is the running instance (`ctx.baseDir` etc.);
+ * 1. whatever the `Context` can contribute (usually little — see
+ *    `contextAnchors`; this step is best-effort and never load-bearing);
  * 2. `DSH_INSTALL_ROOT`, when a launcher names the installation explicitly;
  * 3. `DSH_PROFILE_DIR` and its `node_modules`, which a profile always exports;
  * 4. the plugin's own directory, for a source checkout that links the Harness;
@@ -49,14 +87,9 @@ export function harnessModuleSearchPaths(ctx) {
     if (!candidates.includes(value)) candidates.push(value);
   };
 
-  // 1. The running instance's own view of where the plugin lives.
-  for (const context of [ctx, ctx?.root, ctx?.app, ctx?.app?.root, ctx?.config]) {
-    if (!context) continue;
-    for (const key of ['baseDir', 'dir', 'root']) {
-      const value = context?.[key];
-      if (typeof value === 'string' && value.length > 0) push(value);
-    }
-  }
+  // 1. Whatever the running instance itself can offer. Often nothing: see
+  //    contextAnchors. Resolving must not depend on this step succeeding.
+  for (const anchor of contextAnchors(ctx)) push(anchor);
 
   // 2-3. What the Harness told the process about itself.
   const envRoot = process.env.DSH_INSTALL_ROOT;
@@ -432,7 +465,14 @@ export function buildToolDefinitions(service) {
  * @param {import('./service.mjs').Service} service
  */
 export function registerTools(ctx, service) {
-  const tools = ctx.get?.('tools') ?? ctx.tools;
+  // `ctx.tools` is an injected service; touch it under a guard so an activation
+  // ordering problem reports as a clear message instead of a trap error.
+  let tools;
+  try {
+    tools = ctx.get?.('tools') ?? ctx.tools;
+  } catch (error) {
+    throw new Error(`vsp: the tools service is not available yet (${error.message})`);
+  }
   if (!tools || typeof tools.register !== 'function') throw new Error('vsp: the tools service is unavailable');
 
   // Resolve through the running instance, not a guessed installation path
