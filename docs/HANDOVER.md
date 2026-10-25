@@ -7,7 +7,7 @@ has lost the conversation can still find code, diagnose a failure, change things
 safely, and check that the prose still matches the machine.*
 
 > **Phase 1 is complete.** Every feature listed in §3 is shipped, the offline
-> suite is green (94 tests), and the plugin has been used on real videos: 13
+> suite is green (103 tests), and the plugin has been used on real videos: 13
 > transcripts and 9 summaries exist on this machine. What remains is the list in
 > §4 — none of it blocks normal use.
 
@@ -115,14 +115,21 @@ of phase 1 and deliberately deferred.
   from the same generation answers. Verify a generation with
   `/dsh-bili-summary/transcript` (added in SDD-0003): a 404 means an old Host.
 - **After any restart, run `npm run selfcheck` before starting work** (SDD-0010).
-  One command, four lines — S1 Host generation (route 200 + `totalPages: 13`),
-  S2 Agent tools (bundle row enabled, four `vsp_*` names), S3 Sidebar tab
-  (`dsh.client.inject`), S4 Cache (every `summary.json` parses) — and a non-zero
-  exit when any fails. On 2025-10-25 a restart came back with the plugin
-  *silently absent*: routes 404 and no `vsp_*` tools, while `git status` was clean
-  and all 94 tests passed. That is an old generation, not a code fault. A session
-  started **before** the restart keeps the tool list it began with, so a fresh
-  session is part of the recovery, not an afterthought.
+  One command, four lines — S1 Host generation (route 200, `totalPages: 13` for
+  the probe video), S2 Agent tools (bundle row enabled, four `vsp_*` names),
+  S3 Sidebar tab (`dsh.client.inject`), S4 Cache (every `summary.json` parses) —
+  and a non-zero exit when any fails. On 2025-10-25 a restart came back with the
+  plugin *silently absent*: routes 404 and no `vsp_*` tools, while `git status`
+  was clean and the suite passed. That is an old generation, not a code fault. A
+  session started **before** the restart keeps the tool list it began with, so a
+  fresh session is part of the recovery, not an afterthought.
+  **Read what each line proves.** Only S1 talks to the running Host. S2 reads
+  `tools.mjs` and the profile patch from disk, so it proves *configuration*, not
+  that the Host binds the tools — a green S2 beside a 404 S1 is the
+  stale-generation case, not a working plugin. Confirm the live binding with
+  `cordis_inspect_query` `Tool.listTools` in a session started after the restart.
+  `totalPages: 13` is this machine's fact about `BV1ZRbe6eENh`; override it with
+  `VSP_SELFCHECK_PARTS` rather than trusting the default elsewhere.
 - **Tool output is a wire format (ADR-0008).** The Harness validates a tool body
   with `snapshotJsonValue`: an own property holding `undefined` fails the whole
   call, while `JSON.stringify` drops it — so a cached file and a route can look
@@ -269,8 +276,8 @@ A cold context should be able to start without re-deriving anything:
 
 1. `git log --oneline` — the last commit closes phase 1; `git status` must be
    clean.
-2. `npm run check && npm test` — must be **94/94** before touching anything
-   (12 contract + 75 SDD across SDD-0001..0008).
+2. `npm run check && npm test` — must be **103/103** before touching anything
+   (12 contract + 91 SDD across SDD-0001..0010).
 3. Confirm the live Host is current:
    `curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:3080/dsh-bili-summary/transcript?videoId=BV1ZRbe6eENh_p8'`
    must print `200`. Prefer `npm run selfcheck` (SDD-0010), which covers the
@@ -290,7 +297,7 @@ A cold context should be able to start without re-deriving anything:
 
 ```bash
 npm run check     # node --check every JS file + doc link/anchor checks
-npm test          # 94 offline tests today (12 contract + 82 SDD)
+npm test          # 103 offline tests today (12 contract + 91 SDD)
 npm run check:docs # documentation only: links, anchors, README pair parity
 ```
 

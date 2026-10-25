@@ -85,7 +85,7 @@ async function checkHostGeneration() {
   }
 }
 
-/** S2 — the agent tools: the bundle row is enabled and registers the four tools. */
+/** S2 — the agent tools: the bundle row is enabled and TOOL_NAMES is intact. */
 async function checkAgentTools() {
   const patchPath = join(PROFILE_DIR, 'cordis.patch.yml');
   let names;
@@ -116,7 +116,16 @@ async function checkAgentTools() {
     record('S2 Agent tools', false, `the bundle row in ${patchPath} is disabled: true — enable it, then restart`);
     return;
   }
-  record('S2 Agent tools', true, `bundle enabled; registers ${names.join(', ')} (a session started before the restart keeps its old tool list — use a fresh session)`);
+  // Say what was actually proved. S2 reads files; it never asks the Host which
+  // tools are bound, so claiming "registers …" would report configuration as if
+  // it were a live registration — the exact false positive this script exists to
+  // prevent. S1 is the only surface that talks to the running Host.
+  record(
+    'S2 Agent tools',
+    true,
+    `bundle row is enabled and TOOL_NAMES declares ${names.join(', ')} — configuration only; ` +
+      'whether the running Host actually binds them is proven by S1 plus a fresh session',
+  );
 }
 
 /** S3 — the sidebar tab: the client injection is intact. */

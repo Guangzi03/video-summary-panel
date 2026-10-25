@@ -7,7 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 **Development phase 1 is complete.** Every feature described below is shipped
-and exercised on real videos; the offline suite is 94 tests. Nothing here is a
+and exercised on real videos; the offline suite is 103 tests. Nothing here is a
 release candidate yet — the plugin is installed from a local path into the user's
 `web` profile, not published.
 

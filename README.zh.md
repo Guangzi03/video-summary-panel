@@ -55,7 +55,7 @@ dsh plugin --profile web add link:/绝对路径/video-summary-panel
 npm run selfcheck
 ```
 
-它报告四个面——Host 代次（`/status` 返回 200）、Agent 工具（bundle 行已启用且注册四个 `vsp_*` 名字）、右侧栏标签页（客户端注入）与缓存（每个已存 `summary.json` 都能解析）——任一面失败即退出码 1。这里出现 404 说明正在运行的 Host 是旧代次：请重启 DSH，而不是去查插件；并且要开**新会话**，因为重启前开始的会话会保留它启动时的工具清单。
+它报告四个面——Host 代次（`/status` 返回 200）、Agent 工具（bundle 行已启用且 `TOOL_NAMES` 声明了四个 `vsp_*` 名字——这是从磁盘读到的配置，不是实时绑定）、右侧栏标签页（客户端注入）与缓存（每个已存 `summary.json` 都能解析）——任一面失败即退出码 1。只有第一个面会与运行中的 Host 通信；实时绑定请用 `cordis_inspect_query` 的 `Tool.listTools`，在重启后新开的会话里确认。这里出现 404 说明正在运行的 Host 是旧代次：请重启 DSH，而不是去查插件；并且要开**新会话**，因为重启前开始的会话会保留它启动时的工具清单。
 
 <a id="using-the-panel"></a>
 ### 使用面板
@@ -305,7 +305,7 @@ npm run selfcheck
 <details>
 <summary>维护者的工作上下文——点击展开</summary>
 
-本开发备注不具权威性；当前状态以 [`docs/HANDOVER.md`](docs/HANDOVER.md) 为准。目前的验证：`npm test`（87 项离线测试，12 契约 + 75 SDD，覆盖代理优先级与打码、探测确实经代理、worker 环境隔离、`av` 就绪判定、字幕流水线、分P 披露、字幕返回限流、下载完整性校验、面板与 Host 之间每一处分P 身份往返、以 Harness 自带校验判定的工具输出无损性，以及章节时间精度），**13 个视频/分 P 的真实转写**（全部为 `source: asr`，从 30 条字幕的短片到 **176 条字幕、27 分钟、覆盖率 99.9%** 的长分 P），9 次真实的 `vsp_save_summary` 写回，`ffmpeg` 转换，代理文件优先级实测，以及运行中的 Host 正常提供分 P 感知的 `/transcript` 路由且返回中不含 `undefined` 键。一次**经已配置代理**的真实隔离安装（243 秒：venv + faster-whisper + `av<19`）。面板已由用户分别在浅色与深色主题下查看（含分P 选择器），Agent 总结链路也已端到端跑通。重启自检 `npm run selfcheck`（SDD-0010）已实现并有 9 项测试覆盖。**尚未验证：** 点击字幕后站内播放器是否跟随跳转——没有任何会话记录过成功或失败。其余待办见 [`docs/HANDOVER.md`](docs/HANDOVER.md) §4。
+本开发备注不具权威性；当前状态以 [`docs/HANDOVER.md`](docs/HANDOVER.md) 为准。目前的验证：`npm test`（103 项离线测试，12 契约 + 91 SDD，覆盖代理优先级与打码、探测确实经代理、worker 环境隔离、`av` 就绪判定、字幕流水线、分P 披露、字幕返回限流、下载完整性校验、面板与 Host 之间每一处分P 身份往返、以 Harness 自带校验判定的工具输出无损性，以及章节时间精度），**13 个视频/分 P 的真实转写**（全部为 `source: asr`，从 30 条字幕的短片到 **176 条字幕、27 分钟、覆盖率 99.9%** 的长分 P），9 次真实的 `vsp_save_summary` 写回，`ffmpeg` 转换，代理文件优先级实测，以及运行中的 Host 正常提供分 P 感知的 `/transcript` 路由且返回中不含 `undefined` 键。一次**经已配置代理**的真实隔离安装（243 秒：venv + faster-whisper + `av<19`）。面板已由用户分别在浅色与深色主题下查看（含分P 选择器），Agent 总结链路也已端到端跑通。重启自检 `npm run selfcheck`（SDD-0010）已实现并有 9 项测试覆盖。**尚未验证：** 点击字幕后站内播放器是否跟随跳转——没有任何会话记录过成功或失败。其余待办见 [`docs/HANDOVER.md`](docs/HANDOVER.md) §4。
 
 写这份文档前修正了两处实现与早先描述不符的地方：删掉了形同虚设的 `/save` 路由与 `/diagnostics` 路由（总结只经 `vsp_save_summary` 写入）；`status()` 现在会重新探测已准备好的 Python，使就绪状态在 Host 重启后依然正确。
 
