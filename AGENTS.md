@@ -60,13 +60,18 @@ Host service. Read `README.md` for the route, cache and tool contracts, and
 ```bash
 npm run check                 # node --check on every JS file, then tools/check-docs.mjs
 npm test                      # offline tests (108 today: 12 contract + 96 SDD)
+npm run selfcheck             # Host changes only: four live surfaces (SDD-0010)
 ```
 
-For Host changes, reinstall the bundle and check, without paging the Plugin
-Manager: `cordis_inspect_query` client `Slots.listSubTree` on
-`sidebar.right.pane.tab` (expect key `bili-video-summary-panel`), host
-`Tool.listTools` (expect `vsp_status`, `vsp_transcript`, `vsp_save_summary`,
-`vsp_ask`), and `curl http://127.0.0.1:3080/dsh-bili-summary/status`.
+For Host changes, free port 3080 and start a fresh Host (see the trap below),
+then run `npm run selfcheck` — all four surfaces must pass. **Only S1 talks to
+the running Host**; S2 reads files from disk and proves configuration, so a
+green S2 beside a 404 S1 means the Host did not load the plugin. Confirm the two
+surfaces a script cannot see with `cordis_inspect_query`: client
+`Slots.listSubTree` on `sidebar.right.pane.tab` (expect key
+`bili-video-summary-panel`), and host `Tool.listTools` (expect `vsp_status`,
+`vsp_transcript`, `vsp_save_summary`, `vsp_ask`) in a session started **after**
+the restart.
 
 ## Things that bite
 
@@ -132,4 +137,13 @@ Every user-visible change updates, in the same commit:
 - `docs/sdd/` — a specification before implementation, its acceptance record
   after, for any new feature (see the flow above), and one row in its
   [`README.md`](docs/sdd/README.md) index;
-- the "not yet verified" paragraph in the README dev note, so it stays honest.
+- the "not yet verified" paragraph in the README dev note, so it stays honest;
+- `CONTRIBUTING.md` when the module layout, the verification commands or the
+  restart procedure change — it is the maintenance contract, and it was the one
+  document that silently rotted for three feature rounds.
+
+`npm run check:docs` catches broken links and README drift; it cannot catch a
+stale *number*, an unlisted file, or a superseded procedure. Those are what
+rotted last time, so re-derive counts from the machine (`npm test` prints the
+authoritative test total, `wc -l` gives line counts) instead of copying an older
+figure.

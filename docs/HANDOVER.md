@@ -84,9 +84,25 @@ of phase 1 and deliberately deferred.
    by nothing but a human watching. No session has reported doing it, in either
    direction, so it is neither known-good nor known-broken. Worth one look
    whenever the transcript page is next open.
-2. **P1's stored summary still has rounded chapter starts** (`0, 300, …`): it was
-   written before SDD-0006. Re-run the agent, or apply the same correction P8
-   received. No code migrates old summaries (SDD-0006 §5) — P8 was fixed by hand.
+2. **Five stored summaries still have whole-second chapter starts**, written
+   before SDD-0006: `BV1ZRbe6eENh` (P1), `BV1ZRbe6eENh_p3`, `BV19Nbq6vEq9`,
+   `BV1fAWyzaEAF`, `BV1uronYREWR` — every chapter start in each is an integer.
+   Re-run the agent for those videos, or apply by hand the correction P8
+   received. No code migrates old summaries (SDD-0006 §5). The two newest
+   summaries are correct (`BV12btSe5Eph` 12 chapters with 1 integer, which is a
+   genuine `0`, and `BV13x4y187s1` with 2), so the fix holds for new writes —
+   this is a data backlog, not a live defect. List the affected files with:
+
+   ```bash
+   for d in ~/.dsh/bili-summary-panel/videos/*/; do
+     s="$d/summary.json"; [ -f "$s" ] || continue
+     node -e 'const j=require(process.argv[1]);const a=(j.chapters||[]).map(c=>c.start);
+       if(a.length&&a.every(Number.isInteger))console.log("ROUNDED "+process.argv[2])' "$s" "$(basename "$d")"
+   done
+   ```
+
+   It prints exactly the five ids above; an empty result means the backlog is
+   cleared.
 3. **`hasSummary` never appears in `index.json`.** `saveSummary()` writes the flag,
    but any later `open()` re-upserts a `historyEntry` without it, so the history
    list cannot tell which Parts have a summary. Cosmetic today (the panel reads
@@ -324,9 +340,12 @@ npm test          # 108 offline tests today (12 contract + 96 SDD)
 npm run check:docs # documentation only: links, anchors, README pair parity
 ```
 
-Then reinstall the bundle, toggle the row, restart DSH, and run
-`npm run selfcheck` (SDD-0010) — all four surfaces must pass. For the two
-surfaces a script cannot see without the Harness, `cordis_inspect_query` must
-show `sidebar.right.pane.tab` still holding `bili-video-summary-panel`, and
-`Tool.listTools` must list the four `vsp_*` names — in a session started
-**after** the restart.
+Then, for a Host change: **free port 3080 first** (`ss -ltnp | grep 3080`, `kill
+<pid>`, and confirm `ss -ltn | grep 3080` prints nothing), start a fresh
+`dsh web`, and run `npm run selfcheck` (SDD-0010) — all four surfaces must pass.
+Toggling the bundle row alone is not a restart, and leaving the old process
+holding 3080 leaves every `webServer`-dependent plugin pending with no visible
+error. For the two surfaces a script cannot see without the Harness,
+`cordis_inspect_query` must show `sidebar.right.pane.tab` still holding
+`bili-video-summary-panel`, and `Tool.listTools` must list the four `vsp_*`
+names — in a session started **after** the restart.

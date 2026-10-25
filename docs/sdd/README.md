@@ -19,9 +19,12 @@ lives in `test/sdd-*.test.mjs`, whose test names carry the criterion ids
 | [0009](0009-style-no-harness-install-path.md) | The plugin must not depend on where the Harness is installed | Accepted; replaced three hard-coded installation paths with discovery. **Corrected 2026-10-25:** the discovery read `ctx.app`, which Cordis guards, so `apply` aborted and the Host half never loaded | `test/sdd-no-install-path.test.mjs` (A1–A7, 7 tests), `test/sdd-context-inject.test.mjs` (A1–A5, 5 tests) |
 | [0010](0010-style-post-restart-selfcheck.md) | A restart must be verifiable in one command | Accepted 2026-10-25; the live-restart gap closed with a 4/4 run, and S2's overclaiming wording was corrected | `test/sdd-post-restart-selfcheck.test.mjs` (A1–A8, 9 tests) |
 
-Totals: **108 offline tests = 12 contract + 96 SDD** across the eleven files
-above. Keep this line and the per-row counts honest in the same commit that
-changes a test file; `npm test` prints the authoritative number.
+Totals: **108 offline tests = 12 contract + 96 SDD** across the eleven SDD files
+above plus `test/contract.test.mjs`. That file is deliberately *not* listed in
+the table: it predates this process and holds general contract assertions that
+belong to no single specification. Keep this line and the per-row counts honest
+in the same commit that changes a test file; `npm test` prints the authoritative
+number.
 
 Naming: `NNNN-style-<slug>.md`, kebab-case, with `-style-` separating the number
 from the topic so the id stays stable if the title changes.

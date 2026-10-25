@@ -7,10 +7,12 @@ registry; treat this file as the maintenance contract.
 
 1. Read [`docs/HANDOVER.md`](docs/HANDOVER.md) — current state, environment
    facts, open work.
-2. Read [`docs/adr/`](docs/adr/README.md). The seven records explain where logic
+2. Read [`docs/adr/`](docs/adr/README.md). The nine records explain where logic
    may live, how transcription is ordered, what may be written to disk, which
-   Harness APIs are intentionally *not* used, and what the install proxy may
-   touch. A change that contradicts an ADR needs a new ADR, not a quiet edit.
+   Harness APIs are intentionally *not* used, what the install proxy may touch,
+   how tool output is serialised, and how the plugin finds Harness packages
+   without assuming where they are installed. A change that contradicts an ADR
+   needs a new ADR, not a quiet edit.
 3. For a new feature or a field defect, write a specification in
    [`docs/sdd/`](docs/sdd/README.md) first (flow in `AGENTS.md`).
 
@@ -20,12 +22,14 @@ registry; treat this file as the maintenance contract.
 |---|---|---|
 | `index.mjs` | Host entry | Only wiring: build the service, register tools and routes. No logic. |
 | `service.mjs` | Host logic | Every operation that touches network, disk or a subprocess lives here, and nowhere else. |
-| `bili.mjs`, `audio.mjs`, `python.mjs` | Host helpers | Pure-ish modules; no `Service` state. Keep them testable without a Host. |
+| `bili.mjs`, `audio.mjs`, `python.mjs`, `proxy.mjs` | Host helpers | Pure-ish modules; no `Service` state. Keep them testable without a Host. `proxy.mjs` owns proxy parsing, masking, precedence and the reachability probe. |
 | `tools.mjs` | Agent surface | Thin wrappers over `Service`; schemas must satisfy the Harness subset. |
 | `routes.mjs` | Panel surface | Thin wrappers over `Service`; JSON only. |
 | `client.js` | Browser half | Rendering and polling only. No pipeline logic, no Harness Client imports. |
 | `transcribe-source.mjs` | Python worker string | Keep identical to `transcribe.py`. |
-| `test/` | Offline tests | No network, no `ffmpeg`, no Python; stub `fetch` and the worker. |
+| `test/` | Offline tests | No network, no `ffmpeg`, no Python; stub `fetch` and the worker. `sdd-*.test.mjs` names tests after the SDD criterion ids (`A1`, `A2`, …). |
+| `tools/check-docs.mjs` | Doc checks | Link/anchor resolution and README pair parity; run by `npm run check`. |
+| `tools/selfcheck.mjs` | Post-restart check | `npm run selfcheck`: four surfaces, non-zero exit on failure (SDD-0010). |
 
 ## Working rules
 
@@ -43,12 +47,24 @@ registry; treat this file as the maintenance contract.
    the file.
 6. **Every failure carries its fix.** Error text names the exact path or
    command (`cookies.txt` location, `VSP_PYTHON`, `apt install python3-venv`).
+7. **Locate Harness packages by discovery, never by a hard-coded path.** A
+   profile bundle cannot `import '@deepseek-ai/dsh-tools'` from its own files, so
+   `defineTool`, `undici` and `dsh-util-values` all go through
+   `harnessModuleSearchPaths()` / `loadHarnessModule()` in `tools.mjs`.
+   `test/sdd-no-install-path.test.mjs` A1 fails the build if a literal
+   installation path reappears. (ADR 0009)
+8. **Never read a guarded `Context` property inside `apply`.** `ctx.app` and
+   `ctx.baseDir` throw `cannot get property "…" without inject`; only `ctx.root`
+   is readable, and `contextAnchors()` is the only place allowed to touch it.
+   A throw there aborts activation while the Client half still loads, which looks
+   like a stale Host. `test/sdd-context-inject.test.mjs` reproduces it with a
+   real `Context` — plain-object fakes cannot. (SDD-0009 correction)
 
 ## Before you commit
 
 ```bash
 npm run check     # syntax of every JS file + documentation links
-npm test          # 87 offline tests (contract + SDD specs)
+npm test          # 108 offline tests (12 contract + 96 SDD)
 ```
 
 Both must pass. If your change touches the transcript pipeline, add a case to
@@ -56,26 +72,45 @@ Both must pass. If your change touches the transcript pipeline, add a case to
 
 ## After you change the package
 
-A running Host keeps the module generation it booted with. For any change to
-`service.mjs`, `tools.mjs`, `routes.mjs` or `index.mjs` you must **toggle the
-bundle row (disable/enable) and restart DSH** — re-reading the files is not
-enough, and a green `npm test` does not mean the running server changed. A
-`client.js` change additionally needs a browser reload.
+A running Host keeps the module generation it booted with. For a change to
+`service.mjs`, `tools.mjs`, `routes.mjs`, `proxy.mjs` or `index.mjs`, re-reading
+the files is not enough and a green `npm test` does not mean the running server
+changed. A `client.js` change additionally needs a browser reload.
 
 ```bash
-# in the Harness profile
-dsh plugin --profile web add link:/absolute/path/to/video-summary-panel
+# 1. free the port FIRST -- a previous Host still holding 3080 makes the next
+#    start fail with EADDRINUSE, which silently leaves every webServer-dependent
+#    plugin pending (web-runtime, client-hmr, open-in-app, and ours)
+ss -ltnp | grep 3080
+kill <pid>
+ss -ltn | grep 3080          # must print nothing before continuing
+
+# 2. start a fresh Host
+UV_USE_IO_URING=0 dsh web
 ```
 
-Then confirm, with the read-only inspector:
+A clean start prints **no** `did not activate` warning. Then confirm with one
+command instead of assembling the checklist by hand:
+
+```bash
+npm run selfcheck            # four surfaces; exit 1 if any fails
+```
+
+Read what each line proves. Only **S1** talks to the running Host; S2 reads
+`tools.mjs` and the profile patch from disk, so a green S2 beside a 404 S1 is a
+Host that did not load the plugin, not a working one.
+
+For the two surfaces a script cannot see without the Harness:
 
 - `cordis_inspect_query` → client `Slots.listSubTree` root
   `sidebar.right.pane.tab` lists `bili-video-summary-panel`;
-- host `Tool.listTools` lists all four `vsp_*` tools;
-- `curl http://127.0.0.1:3080/dsh-bili-summary/status` answers `ok: true`;
-- `curl 'http://127.0.0.1:3080/dsh-bili-summary/transcript?videoId=BV1ZRbe6eENh_p8'`
-  answers `200` with `page: 8` — this route only exists in a current
-  generation, so a 404 means the restart did not take.
+- host `Tool.listTools` lists all four `vsp_*` tools — checked in a session
+  started **after** the restart, since a session keeps the tool list it began
+  with.
+
+If a route answers 404, read `~/.dsh/logs/` **before** suspecting the plugin: a
+`pending` outcome missing `webServer` across several plugins means the port was
+taken, and the real activation error (if any) follows once that is fixed.
 
 ## Versioning
 

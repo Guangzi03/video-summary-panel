@@ -1,8 +1,9 @@
 # ADR-0009 — Locate Harness packages by discovery, never by a fixed path
 
-Status: Accepted
-Date: 2026-10-25
-Supersedes: nothing. Related: [ADR-0004](0004-http-routes-not-session-events.md)
+- **Status:** Accepted (with a correction recorded at the end)
+- **Date:** 2026-10-25
+- **Deciders:** plugin maintainer
+- **Related:** [ADR-0004](0004-http-routes-not-session-events.md); corrected by SDD-0009's field failure
 
 ## Context
 
