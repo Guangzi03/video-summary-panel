@@ -15,8 +15,11 @@ append a new record and link the old one.
 | [0006](0006-theme-tokens-and-owned-styles.md) | Theme tokens only; no Client package imports | Accepted |
 | [0007](0007-proxy-scope-and-precedence.md) | The install proxy reaches `pip` and the model download only | Accepted |
 | [0008](0008-tool-output-is-a-wire-format.md) | Tool output is a lossless-JSON wire format; no raw service object escapes a tool | Accepted |
+| [0009](0009-locate-harness-by-discovery.md) | Locate Harness packages by discovery, never by a fixed installation path | Accepted |
 
 Reverse-chronological context worth knowing before reading them: the plugin was
 built for the Web profile, not as a package in the Harness monorepo, so it
 cannot add remote methods, depend on Harness Client packages, or publish a
-separate answer channel. Those constraints drive ADR 0004 and ADR 0005.
+separate answer channel. Those constraints drive ADR 0004 and ADR 0005; ADR 0009
+covers the related question of finding the Harness at run time without assuming
+where it is installed.

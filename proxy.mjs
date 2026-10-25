@@ -11,7 +11,7 @@
 
 import { chmod, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createRequire } from 'node:module';
+import { loadHarnessModule } from './tools.mjs';
 
 /** Default model download root; replaced by `modelEndpoint` when configured. */
 export const DEFAULT_MODEL_ENDPOINT = 'https://hf-mirror.com';
@@ -239,18 +239,14 @@ export function workerEnv(base, prefs) {
  * The bundle has no `undici` dependency of its own; the Harness ships one, and
  * its `ProxyAgent` is what makes `fetch` honour a proxy. Without it a probe
  * would silently connect directly.
+ *
+ * Located through {@link loadHarnessModule} rather than a fixed path, so the
+ * plugin works wherever the Harness is installed (SDD-0009).
  * @returns {undefined | { ProxyAgent: new (url: string) => any }}
  */
 export function resolveUndici() {
-  const roots = [process.env.DSH_INSTALL_ROOT, '/usr/lib/node_modules/@deepseek-ai/dsh'].filter(Boolean);
-  for (const root of roots) {
-    try {
-      const module = createRequire(`${root}/package.json`)('undici');
-      if (module?.ProxyAgent) return module;
-    } catch {
-      /* try the next root */
-    }
-  }
+  const module = loadHarnessModule('undici');
+  if (module?.ProxyAgent) return module;
   return undefined;
 }
 

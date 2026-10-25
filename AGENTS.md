@@ -38,12 +38,19 @@ Host service. Read `README.md` for the route, cache and tool contracts, and
    `<cacheRoot>/config.json` (SDD-0001) and may reach `pip` and the worker
    environment. They must never reach Bilibili traffic, and no global dispatcher
    may be installed.
+8. **Locate Harness packages by discovery, never by a fixed path** (SDD-0009,
+   ADR-0009). A profile bundle cannot `import '@deepseek-ai/dsh-tools'` from its
+   own files, so anything needing a Harness package — `defineTool`, `undici`,
+   `dsh-util-values` — goes through `harnessModuleSearchPaths()` /
+   `loadHarnessModule()` in `tools.mjs`. Never type `/usr/lib/node_modules/…` or
+   any other installation path into the source or a test;
+   `test/sdd-no-install-path.test.mjs` A1 fails the build if you do.
 
 ## Verify before reporting done
 
 ```bash
 npm run check                 # node --check on every JS file, then tools/check-docs.mjs
-npm test                      # offline tests (87 today: 12 contract + 75 SDD)
+npm test                      # offline tests (94 today: 12 contract + 82 SDD)
 ```
 
 For Host changes, reinstall the bundle and check, without paging the Plugin

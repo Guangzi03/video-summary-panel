@@ -8,38 +8,207 @@
  */
 
 import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { realpathSync, statSync } from 'node:fs';
 
+/** The package whose `defineTool` this plugin authors its tools with. */
+const HARNESS_TOOLS_PACKAGE = '@deepseek-ai/dsh-tools';
+
+/** Memo for the resolved `defineTool`; see {@link resolveDefineTool}. */
 let defineToolFn;
 
 /**
- * Resolve `defineTool` from the Harness installation.
+ * Directories a Harness module may be resolved *from*, most specific first.
  *
- * A profile-installed bundle is not a dependent of the Harness packages, so
- * the package specifier may not resolve from the bundle's directory; resolve it
- * from the Harness installation's own `package.json` instead.
- * @returns {Function}
+ * This is the whole point of SDD-0009: a profile-installed bundle is not a
+ * dependent of the Harness packages, so the bare specifier does not resolve
+ * from the plugin's own directory, and the plugin must not guess where the
+ * Harness lives. Instead it asks the running instance — the Cordis `Context`
+ * carries the plugin's `baseDir`, and `createRequire` walks up from there — and
+ * falls back to the environment the Harness itself sets.
+ *
+ * Order:
+ * 1. the `Context` chain, which is the running instance (`ctx.baseDir` etc.);
+ * 2. `DSH_INSTALL_ROOT`, when a launcher names the installation explicitly;
+ * 3. `DSH_PROFILE_DIR` and its `node_modules`, which a profile always exports;
+ * 4. the plugin's own directory, for a source checkout that links the Harness;
+ * 5. the running entry point's directory;
+ * 6. the `dsh` executable on `PATH`, derived from `process.execPath`-agnostic
+ *    lookups so a non-standard npm prefix still works.
+ *
+ * Every step is derived, never literal: `test/sdd-no-install-path.test.mjs` A1
+ * fails the build if a hard-coded installation path appears in the source.
+ * @param {object} [ctx] the Cordis context, when one is available
+ * @returns {string[]} candidate directories, in resolution order
  */
-export function resolveDefineTool() {
-  if (defineToolFn) return defineToolFn;
-  const specifier = '@deepseek-ai/dsh-tools';
-  const roots = [process.env.DSH_INSTALL_ROOT, '/usr/lib/node_modules/@deepseek-ai/dsh'].filter(Boolean);
-  let lastError;
-  for (const root of roots) {
-    try {
-      defineToolFn = createRequire(`${root}/package.json`)(specifier).defineTool;
-      if (defineToolFn) return defineToolFn;
-    } catch (error) {
-      lastError = error;
+export function harnessModuleSearchPaths(ctx) {
+  const candidates = [];
+  const push = (value) => {
+    if (typeof value !== 'string' || value.length === 0) return;
+    if (!candidates.includes(value)) candidates.push(value);
+  };
+
+  // 1. The running instance's own view of where the plugin lives.
+  for (const context of [ctx, ctx?.root, ctx?.app, ctx?.app?.root, ctx?.config]) {
+    if (!context) continue;
+    for (const key of ['baseDir', 'dir', 'root']) {
+      const value = context?.[key];
+      if (typeof value === 'string' && value.length > 0) push(value);
     }
   }
-  try {
-    defineToolFn = createRequire(import.meta.url)(specifier).defineTool;
-  } catch (error) {
-    lastError = error;
+
+  // 2-3. What the Harness told the process about itself.
+  const envRoot = process.env.DSH_INSTALL_ROOT;
+  if (typeof envRoot === 'string' && envRoot.length > 0) {
+    push(envRoot);
+    push(join(envRoot, 'node_modules'));
   }
-  if (!defineToolFn) throw new Error(`vsp: cannot load ${specifier}: ${lastError && lastError.message}`);
+  const profileDir = process.env.DSH_PROFILE_DIR;
+  if (typeof profileDir === 'string' && profileDir.length > 0) {
+    push(profileDir);
+    push(join(profileDir, 'node_modules'));
+  }
+
+  // 4-5. The plugin, then the running entry point.
+  const here = dirname(fileURLToPath(import.meta.url));
+  push(here);
+  if (process.argv[1]) push(dirname(process.argv[1]));
+
+  // 6. The `dsh` executable on PATH, which is how a shell-launched Harness is
+  //    found. It is usually a symlink into the real installation, so resolve it
+  //    and walk up from the package it points at.
+  for (const candidate of dshBinariesOnPath()) {
+    push(candidate);
+    for (const ancestor of ancestorsOf(candidate)) push(ancestor);
+  }
+
+  return candidates;
+}
+
+/**
+ * Resolve each `dsh` executable found on `PATH` to the real file.
+ *
+ * `/usr/bin/dsh` is typically a symlink to
+ * `<prefix>/lib/node_modules/@deepseek-ai/dsh/lib/bin.js`; only the resolved
+ * target tells us where the Harness actually is.
+ * @returns {string[]} resolved paths of `dsh` executables
+ */
+function dshBinariesOnPath() {
+  const found = [];
+  const separator = process.platform === 'win32' ? ';' : ':';
+  const names = process.platform === 'win32' ? ['dsh.cmd', 'dsh.exe', 'dsh'] : ['dsh'];
+  for (const entry of String(process.env.PATH ?? '').split(separator)) {
+    if (!entry) continue;
+    for (const name of names) {
+      const full = join(entry, name);
+      try {
+        const resolved = realpathSync(full);
+        if (!found.includes(resolved)) found.push(resolved);
+      } catch {
+        /* not here */
+      }
+    }
+  }
+  return found;
+}
+
+/**
+ * Every directory from `file` up to the filesystem root, nearest first.
+ *
+ * `createRequire` walks up for `node_modules`, so starting the walk at a
+ * resolved `dsh` binary finds the installation that owns it without the plugin
+ * knowing any particular prefix.
+ * @param {string} file a path to walk upward from
+ * @returns {string[]} ancestor directories, excluding the filesystem root
+ */
+export function ancestorsOf(file) {
+  const ancestors = [];
+  let current = dirname(file);
+  while (current && current !== dirname(current)) {
+    ancestors.push(current);
+    current = dirname(current);
+  }
+  return ancestors;
+}
+
+/**
+ * Load a Harness package from the first candidate directory that has it.
+ * @param {string} specifier package specifier, e.g. `@deepseek-ai/dsh-tools`
+ * @param {string[]} [searchPaths] candidates; defaults to {@link harnessModuleSearchPaths}
+ * @returns {any|null} the module, or `null` when no candidate carries it
+ */
+export function loadHarnessModule(specifier, searchPaths) {
+  const candidates = searchPaths ?? harnessModuleSearchPaths();
+  for (const candidate of candidates) {
+    try {
+      const anchor = join(candidate, 'package.json');
+      // A bare directory is not a valid `createRequire` anchor on every
+      // platform; anchor on a file inside it instead.
+      const hasAnchor = (() => {
+        try {
+          return statSync(anchor).isFile();
+        } catch {
+          return false;
+        }
+      })();
+      const module = createRequire(hasAnchor ? anchor : join(candidate, 'index.js'))(specifier);
+      if (module) return module;
+    } catch {
+      /* try the next candidate */
+    }
+  }
+  return null;
+}
+
+/**
+ * Build the message a user sees when the Harness cannot be located at all.
+ *
+ * It must name the remediation, not a path the plugin guessed (SDD-0009 A4).
+ * @param {string[]} [tried] the candidate directories that were searched
+ * @returns {string}
+ */
+export function resolutionFailure(tried = []) {
+  const locations = tried.length > 0 ? `Tried: ${tried.join(', ')}.` : 'No candidate directories were found.';
+  return (
+    `vsp: cannot load ${HARNESS_TOOLS_PACKAGE}: the Harness installation could not be located. ` +
+    `${locations} Set DSH_INSTALL_ROOT to the Harness installation directory, or reinstall the plugin ` +
+    'from the running Harness with the Plugin Manager.'
+  );
+}
+
+/**
+ * Resolve `defineTool` from the running Harness.
+ *
+ * `ctx.tools` exposes only `register(definition)`, so a plugin that authors
+ * tools obtains `defineTool` from the Harness package. Re-implementing it is
+ * forbidden: its argument validation and schema compilation are Harness-owned
+ * behaviour (SDD-0009 G4), so this returns the real one or throws.
+ * @param {object} [ctx] the Cordis context, preferred when available
+ * @returns {Function}
+ */
+export function resolveDefineTool(ctx) {
+  if (defineToolFn) return defineToolFn;
+  const searchPaths = harnessModuleSearchPaths(ctx);
+  const module = loadHarnessModule(HARNESS_TOOLS_PACKAGE, searchPaths);
+  if (typeof module?.defineTool !== 'function') throw new Error(resolutionFailure(searchPaths));
+  defineToolFn = module.defineTool;
   return defineToolFn;
 }
+
+/**
+ * Forget the memoised `defineTool`, so a test can exercise resolution again.
+ * Production code never needs this: the Harness does not move at run time.
+ */
+resolveDefineTool.reset = () => {
+  defineToolFn = undefined;
+};
+
+/**
+ * Tool names in registration order.
+ * @type {readonly string[]}
+ */
+export const TOOL_NAMES = ['vsp_status', 'vsp_transcript', 'vsp_save_summary', 'vsp_ask'];
 
 const inputArg = {
   input: {
@@ -168,17 +337,19 @@ function sanitized(definition) {
 }
 
 /**
- * Register the tools.
- * @param {import('@deepseek-ai/cordis').Context} ctx
+ * Build the four tool definitions over a service.
+ *
+ * Kept separate from {@link registerTools} so a test can inspect exactly what
+ * the model will see — name, description, compiled schema, `timeoutMs` — without
+ * needing a live tools service (SDD-0009 A5). The bodies are wrapped with
+ * {@link sanitized} here, so no caller can bypass the lossless-JSON rule.
  * @param {import('./service.mjs').Service} service
+ * @returns {any[]} registry-ready definitions, in registration order
  */
-export function registerTools(ctx, service) {
-  const tools = ctx.get?.('tools') ?? ctx.tools;
-  if (!tools || typeof tools.register !== 'function') throw new Error('vsp: the tools service is unavailable');
-
+export function buildToolDefinitions(service) {
   const defineTool = resolveDefineTool();
-  return ctx.effect(function* () {
-    yield tools.register(sanitized(defineTool({
+  return [
+    defineTool({
         name: 'vsp_status',
         description:
           'Report the Bilibili video-summary panel status: whether the local faster-whisper environment is ready, the cache directory, and the configured Whisper model. Pass `input` to also get the Part list of one video and which Parts are already transcribed.',
@@ -191,9 +362,8 @@ export function registerTools(ctx, service) {
         output: jsonOutput,
         execute: async (args) => service.status({ input: args?.input }),
       }),
-    ));
 
-    yield tools.register(sanitized(defineTool({
+    defineTool({
         name: 'vsp_transcript',
         description:
           'Open a Bilibili video and return its timed transcript for summarising. Uses the uploader subtitle track when present; otherwise downloads the audio and transcribes it locally with faster-whisper (the first run installs the environment and Whisper model, which can take several minutes). Works one Part at a time: for a multi-Part video the first line states "Part n/N", the length of that Part and the collection total, and `page` selects another Part (each Part caches separately). The result is bounded: at most `maxCues` cues (default 400) plus `nextStart` when more remain — continue with start: nextStart. Read the cues, then call vsp_save_summary so the panel shows the summary.',
@@ -216,9 +386,8 @@ export function registerTools(ctx, service) {
           return { ...view.result, text: view.text };
         },
       }),
-    ));
 
-    yield tools.register(sanitized(defineTool({
+    defineTool({
         name: 'vsp_save_summary',
         description:
           'Store the summary of a Bilibili video in the video-summary panel, replacing any previous summary. Call it after reading the transcript from vsp_transcript. For a multi-Part video the summary describes the Part you read: pass the same `page`. Every chapter start must be a time that appears in the transcript.',
@@ -242,9 +411,8 @@ export function registerTools(ctx, service) {
           return { ok: true, videoId: video.meta.videoId, title: video.meta.title, chapters: record.chapters.length, points: record.points.length };
         },
       }),
-    ));
 
-    yield tools.register(sanitized(defineTool({
+    defineTool({
         name: 'vsp_ask',
         description:
           'Answer a question about a Bilibili video (optionally scoped to one selected transcript line or time range) using the cached transcript. Useful when the user asks about a specific passage of a video they opened in the panel.',
@@ -255,8 +423,35 @@ export function registerTools(ctx, service) {
         },
         execute: async (args) => ({ prompt: await service.askWithAgent(args, async (prompt) => prompt) }),
       }),
-    ));
+  ].map(sanitized);
+}
+
+/**
+ * Register the tools.
+ * @param {import('@deepseek-ai/cordis').Context} ctx
+ * @param {import('./service.mjs').Service} service
+ */
+export function registerTools(ctx, service) {
+  const tools = ctx.get?.('tools') ?? ctx.tools;
+  if (!tools || typeof tools.register !== 'function') throw new Error('vsp: the tools service is unavailable');
+
+  // Resolve through the running instance, not a guessed installation path
+  // (SDD-0009): `ctx` carries the Harness's own view of where it lives.
+  const definitions = buildToolDefinitionsFor(ctx, service);
+  return ctx.effect(function* () {
+    for (const definition of definitions) yield tools.register(definition);
   }, 'vsp.tools');
+}
+
+/**
+ * {@link buildToolDefinitions} with `defineTool` resolved from `ctx`.
+ * @param {unknown} ctx
+ * @param {import('./service.mjs').Service} service
+ * @returns {any[]}
+ */
+function buildToolDefinitionsFor(ctx, service) {
+  resolveDefineTool(ctx);
+  return buildToolDefinitions(service);
 }
 
 /**

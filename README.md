@@ -47,6 +47,8 @@ dsh plugin --profile web add link:/absolute/path/to/video-summary-panel
 
 Restart the Harness after the first install: the tab type and the Host routes are both instantaneous-startup contributions. `plugin_manager` `install_bundle` with the package directory as `target` performs the same steps; the bundle declares one dependency, `mediabunny` (pinned `1.62.0`).
 
+The plugin does not assume where the Harness is installed. A profile bundle is not a dependency of the Harness packages, so the packages it needs at run time (`defineTool`, `undici`) are located by discovery — from the running `Context`, `DSH_INSTALL_ROOT`, `DSH_PROFILE_DIR`, the plugin directory, the running entry point, and the `dsh` executable on `PATH` — never from a fixed path (ADR-0009).
+
 <a id="using-the-panel"></a>
 ### Using the panel
 
@@ -166,7 +168,7 @@ The cache root (`~/.dsh/bili-summary-panel` by default) holds the index, one dir
 | [`audio.mjs`](audio.mjs) | Streaming audio download with progress, `ffmpeg` conversion, and the `mediabunny` decode-and-resample fallback. |
 | [`python.mjs`](python.mjs) | Python discovery and probing, venv and `micromamba` provisioning, command runner. |
 | [`transcribe-source.mjs`](transcribe-source.mjs) | The worker script as a string; the Host writes it into the cache before each transcription. [`transcribe.py`](transcribe.py) is the same script kept readable. |
-| [`tools.mjs`](tools.mjs) | `vsp_status`, `vsp_transcript`, `vsp_save_summary`, `vsp_ask`, and the `defineTool` resolution. |
+| [`tools.mjs`](tools.mjs) | `vsp_status`, `vsp_transcript`, `vsp_save_summary`, `vsp_ask`, and `harnessModuleSearchPaths()` / `loadHarnessModule()` — how every Harness package is located (ADR-0009). |
 | [`proxy.mjs`](proxy.mjs) | The plugin configuration file: proxy parsing, masking, precedence, pip arguments, worker environment, reachability probe. |
 | [`routes.mjs`](routes.mjs) | The ten panel routes. |
 | [`client.js`](client.js) | Browser half: registers the tab type, renders the panel, bridges the player, polls job and summary state. |

@@ -7,7 +7,7 @@ has lost the conversation can still find code, diagnose a failure, change things
 safely, and check that the prose still matches the machine.*
 
 > **Phase 1 is complete.** Every feature listed in §3 is shipped, the offline
-> suite is green (87 tests), and the plugin has been used on real videos: 13
+> suite is green (94 tests), and the plugin has been used on real videos: 13
 > transcripts and 9 summaries exist on this machine. What remains is the list in
 > §4 — none of it blocks normal use.
 
@@ -70,6 +70,7 @@ curl -s 'http://127.0.0.1:3080/dsh-bili-summary/status?input=BV1ZRbe6eENh'
 | Install proxy | shipped; **a real isolated install succeeded through `127.0.0.1:7897` on 2026-10-24** (243 s, venv + faster-whisper + `av<19`) | SDD-0001, SDD-0007 |
 | First-run provisioning | **fixed**: `python.mjs` called three proxy helpers it never imported, so every install without an existing venv died in seconds. Now imports them, and a test executes the real `installVenv` | SDD-0007 |
 | `av` 19 fix + self-repair | shipped and **verified on this machine** | SDD-0002 |
+| Installation-location independence | **fixed**: three hard-coded `/usr/lib/node_modules/@deepseek-ai/dsh` paths (`tools.mjs`, `proxy.mjs`, one test) replaced by discovery. Verified offline, and a synthetic alternate prefix was resolved from `DSH_INSTALL_ROOT` and preferred; a real second installation was not available | SDD-0009, ADR-0009 |
 
 ## 4. Open work, in priority order
 
@@ -97,6 +98,16 @@ of phase 1 and deliberately deferred.
 
 ## 5. Known-traps checklist (each one has cost time before)
 
+- **Never hard-code the Harness installation path** (SDD-0009, ADR-0009). A
+  profile-installed bundle is not a dependency of the Harness packages, so
+  `import '@deepseek-ai/dsh-tools'` does not resolve from this plugin's own
+  files — but the fix is `harnessModuleSearchPaths()` / `loadHarnessModule()` in
+  `tools.mjs`, never a literal `/usr/lib/node_modules/…`. Anything that needs a
+  Harness package (`defineTool`, `undici`, `dsh-util-values`) goes through those
+  two functions. `test/sdd-no-install-path.test.mjs` A1 fails the build if a
+  literal path reappears. One distinction cost a round of test failures: a path
+  *derived* by resolving the `dsh` symlink on `PATH` is discovery and fine; a
+  path *typed into the source* is the defect.
 - **A running Host keeps the module generation it booted with.** Editing
   `routes.mjs`/`service.mjs`/`tools.mjs` changes nothing until DSH restarts.
   Never read a 404 on a new route as a bug before checking whether an old route
@@ -248,7 +259,7 @@ A cold context should be able to start without re-deriving anything:
 
 1. `git log --oneline` — the last commit closes phase 1; `git status` must be
    clean.
-2. `npm run check && npm test` — must be **87/87** before touching anything
+2. `npm run check && npm test` — must be **94/94** before touching anything
    (12 contract + 75 SDD across SDD-0001..0008).
 3. Confirm the live Host is current:
    `curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:3080/dsh-bili-summary/transcript?videoId=BV1ZRbe6eENh_p8'`
@@ -268,7 +279,7 @@ A cold context should be able to start without re-deriving anything:
 
 ```bash
 npm run check     # node --check every JS file + doc link/anchor checks
-npm test          # 87 offline tests today (12 contract + 75 SDD)
+npm test          # 94 offline tests today (12 contract + 82 SDD)
 npm run check:docs # documentation only: links, anchors, README pair parity
 ```
 

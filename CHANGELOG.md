@@ -7,11 +7,26 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 **Development phase 1 is complete.** Every feature described below is shipped
-and exercised on real videos; the offline suite is 87 tests. Nothing here is a
+and exercised on real videos; the offline suite is 94 tests. Nothing here is a
 release candidate yet — the plugin is installed from a local path into the user's
 `web` profile, not published.
 
 ### Added
+
+- **Installation-location independence** (SDD-0009, ADR-0009). Three places
+  hard-coded `/usr/lib/node_modules/@deepseek-ai/dsh` as the Harness location:
+  `tools.mjs` (loading `defineTool`), `proxy.mjs` (loading `undici` for the proxy
+  probe) and `test/sdd-lossless-tool-output.test.mjs` (loading the Harness's
+  `isJsonValue`). They now share `harnessModuleSearchPaths()` and
+  `loadHarnessModule()`, which derive candidates from the Cordis `Context`,
+  `DSH_INSTALL_ROOT`, `DSH_PROFILE_DIR`, the plugin directory, the running entry
+  point, and the `dsh` executable on `PATH` (resolved through its symlink, with
+  ancestors walked upward). The plugin now runs wherever the Harness is
+  installed; a total failure throws a message naming what was tried and the
+  remediation instead of a path the plugin guessed.
+- `test/sdd-no-install-path.test.mjs` (7 tests), the executable specification
+  for SDD-0009, including a scan that fails the build if a literal installation
+  path reappears in the source.
 
 - **`tools/check-docs.mjs` and `npm run check:docs`** — the documentation checks
   that were previously a hand-typed command: every relative link and anchor

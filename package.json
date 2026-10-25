@@ -7,7 +7,7 @@
   "main": "./index.mjs",
   "scripts": {
     "test": "node --test test/",
-    "check": "node --check index.mjs && node --check service.mjs && node --check tools.mjs && node --check routes.mjs && node --check bili.mjs && node --check audio.mjs && node --check python.mjs && node --check client.js && node --check tools/check-docs.mjs",
+    "check": "node --check index.mjs && node --check service.mjs && node --check tools.mjs && node --check routes.mjs && node --check bili.mjs && node --check audio.mjs && node --check python.mjs && node --check proxy.mjs && node --check client.js && node --check tools/check-docs.mjs",
     "check:docs": "node tools/check-docs.mjs"
   },
   "exports": {

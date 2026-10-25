@@ -47,6 +47,8 @@ dsh plugin --profile web add link:/绝对路径/video-summary-panel
 
 首次安装后需要重启 Harness：标签页类型与 Host 路由都是启动即生效的贡献。用 `plugin_manager` 的 `install_bundle`、以包目录为 `target` 也能完成同样的步骤；本 bundle 声明了一个依赖 `mediabunny`（锁定 `1.62.0`）。
 
+插件不假设 Harness 安装在哪里。profile bundle 不是 Harness 各包的依赖，因此运行时需要的包（`defineTool`、`undici`）靠**发现**定位——依次来自运行中的 `Context`、`DSH_INSTALL_ROOT`、`DSH_PROFILE_DIR`、插件目录、运行入口，以及 `PATH` 上的 `dsh` 可执行文件——而不是某个固定路径（ADR-0009）。
+
 <a id="using-the-panel"></a>
 ### 使用面板
 
@@ -159,7 +161,7 @@ dsh plugin --profile web add link:/绝对路径/video-summary-panel
 | [`audio.mjs`](audio.mjs) | 带进度的流式音频下载、`ffmpeg` 转换，以及 `mediabunny` 解码重采样兜底。 |
 | [`python.mjs`](python.mjs) | Python 发现与探测、venv 与 `micromamba` 安装、命令执行器。 |
 | [`transcribe-source.mjs`](transcribe-source.mjs) | 以字符串形式保存的 worker 脚本；Host 每次转写前写入缓存。可读版本见 [`transcribe.py`](transcribe.py)。 |
-| [`tools.mjs`](tools.mjs) | `vsp_status`、`vsp_transcript`、`vsp_save_summary`、`vsp_ask`，以及 `defineTool` 的解析。 |
+| [`tools.mjs`](tools.mjs) | `vsp_status`、`vsp_transcript`、`vsp_save_summary`、`vsp_ask`，以及 `harnessModuleSearchPaths()` / `loadHarnessModule()`——所有 Harness 包的定位入口（ADR-0009）。 |
 | [`proxy.mjs`](proxy.mjs) | 插件配置文件：代理解析、打码、优先级、pip 参数、worker 环境、可达性探测。 |
 | [`routes.mjs`](routes.mjs) | 面板的十个路由。 |
 | [`client.js`](client.js) | 浏览器半边：注册标签页类型、渲染面板、桥接播放器、轮询任务与总结状态。 |

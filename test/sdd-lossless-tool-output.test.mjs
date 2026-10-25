@@ -18,31 +18,14 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
 import { Service, PROVIDE_CHILD_PROCESS, formatTranscriptText } from '../service.mjs';
-import { jsonSafe, registerTools } from '../tools.mjs';
+import { jsonSafe, registerTools, loadHarnessModule } from '../tools.mjs';
 import { parsePages } from '../bili.mjs';
 
 PROVIDE_CHILD_PROCESS(createRequire(import.meta.url)('node:child_process'));
 
-/** The Harness's own rule, so the test cannot drift from what enforces it. */
-const HARNESS_VALUE_MODULES = [
-  '/usr/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-util-values/lib/index.js',
-];
-async function loadIsJsonValue() {
-  for (const specifier of HARNESS_VALUE_MODULES) {
-    try {
-      const module = await import(specifier);
-      if (typeof module.isJsonValue === 'function') return module.isJsonValue;
-    } catch {
-      /* try the next location */
-    }
-  }
-  return null;
-}
-const isJsonValue = await loadIsJsonValue();
-
 /**
  * A faithful copy of what the Harness rejects: `undefined` keys.
- * Used when the Harness package is not installed next to this plugin.
+ * Used when the Harness package cannot be located on this machine.
  */
 function hasUndefinedKey(value) {
   if (value === undefined) return true;
@@ -50,6 +33,22 @@ function hasUndefinedKey(value) {
   for (const key of Object.keys(value)) if (hasUndefinedKey(value[key])) return true;
   return false;
 }
+
+/**
+ * The Harness's own rule, so the test cannot drift from what enforces it.
+ *
+ * Located through the plugin's own discovery (SDD-0009), never a fixed path: a
+ * Harness installed anywhere else still yields the authoritative predicate.
+ * When it cannot be found, the file falls back to the local copy above and
+ * says so — an environment reason must not read as a plugin defect.
+ */
+function loadIsJsonValue() {
+  const module = loadHarnessModule('@deepseek-ai/dsh-util-values');
+  if (typeof module?.isJsonValue === 'function') return { isJsonValue: module.isJsonValue, source: 'harness' };
+  return { isJsonValue: null, source: 'local' };
+}
+const harnessRule = loadIsJsonValue();
+const isJsonValue = harnessRule.isJsonValue ?? hasUndefinedKey;
 
 const BV = 'BV1LOSS00001';
 
