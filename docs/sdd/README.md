@@ -17,6 +17,7 @@ lives in `test/sdd-*.test.mjs`, whose test names carry the criterion ids
 | [0007](0007-style-provisioning-must-run.md) | Provisioning must actually run | Accepted; first-run install was dead (`pipArgsWithProxy is not defined`), now proven by a live install through the proxy | `test/sdd-provisioning.test.mjs` (A1–A5) |
 | [0008](0008-style-undefined-rule-spans-agent-code.md) | The undefined rule spans agent code, not only tools | Accepted (documentation only); explains `program completion must be lossless JSON` and is **not** a return of SDD-0005 | `test/sdd-undefined-scope.test.mjs` (A1–A3) |
 | [0009](0009-style-no-harness-install-path.md) | The plugin must not depend on where the Harness is installed | Accepted; replaced three hard-coded installation paths with discovery | `test/sdd-no-install-path.test.mjs` (A1–A7) |
+| [0010](0010-style-post-restart-selfcheck.md) | A restart must be verifiable in one command | Implemented; written after a restart left the plugin silently absent with a clean tree and 94 green tests | `test/sdd-post-restart-selfcheck.test.mjs` (A1–A8) |
 
 Naming: `NNNN-style-<slug>.md`, kebab-case, with `-style-` separating the number
 from the topic so the id stays stable if the title changes.

@@ -27,6 +27,18 @@ release candidate yet — the plugin is installed from a local path into the use
 - `test/sdd-no-install-path.test.mjs` (7 tests), the executable specification
   for SDD-0009, including a scan that fails the build if a literal installation
   path reappears in the source.
+- **`npm run selfcheck`** (SDD-0010, `tools/selfcheck.mjs`) — after a restart,
+  one command reports whether the plugin is live: the Host generation
+  (`/status` answers 200 with `totalPages: 13`), the agent tools (the profile's
+  bundle row is enabled and `TOOL_NAMES` still declares the four `vsp_*` names),
+  the sidebar tab (`dsh.client.inject`) and the cache (every `summary.json`
+  parses). It exits 1 if any surface fails, and its wording distinguishes a 404
+  (an older Host generation — restart DSH) from a refused connection (the Host is
+  not running). Written after a 2025-10-25 restart came back with the plugin
+  silently absent: routes 404 and no `vsp_*` tools, while `git status` was clean
+  and all 94 tests passed.
+- `test/sdd-post-restart-selfcheck.test.mjs` (9 tests), the executable
+  specification for SDD-0010.
 
 - **`tools/check-docs.mjs` and `npm run check:docs`** — the documentation checks
   that were previously a hand-typed command: every relative link and anchor

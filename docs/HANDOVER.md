@@ -71,6 +71,7 @@ curl -s 'http://127.0.0.1:3080/dsh-bili-summary/status?input=BV1ZRbe6eENh'
 | First-run provisioning | **fixed**: `python.mjs` called three proxy helpers it never imported, so every install without an existing venv died in seconds. Now imports them, and a test executes the real `installVenv` | SDD-0007 |
 | `av` 19 fix + self-repair | shipped and **verified on this machine** | SDD-0002 |
 | Installation-location independence | **fixed**: three hard-coded `/usr/lib/node_modules/@deepseek-ai/dsh` paths (`tools.mjs`, `proxy.mjs`, one test) replaced by discovery. Verified offline, and a synthetic alternate prefix was resolved from `DSH_INSTALL_ROOT` and preferred; a real second installation was not available | SDD-0009, ADR-0009 |
+| Post-restart self-check | **new**: `npm run selfcheck` (`tools/selfcheck.mjs`) reports four surfaces — Host generation, agent tools, sidebar tab, cache — and exits 1 on any failure. Written after the 2025-10-25 restart that left the plugin silently absent with a clean tree | SDD-0010 |
 
 ## 4. Open work, in priority order
 
@@ -113,6 +114,15 @@ of phase 1 and deliberately deferred.
   Never read a 404 on a new route as a bug before checking whether an old route
   from the same generation answers. Verify a generation with
   `/dsh-bili-summary/transcript` (added in SDD-0003): a 404 means an old Host.
+- **After any restart, run `npm run selfcheck` before starting work** (SDD-0010).
+  One command, four lines — S1 Host generation (route 200 + `totalPages: 13`),
+  S2 Agent tools (bundle row enabled, four `vsp_*` names), S3 Sidebar tab
+  (`dsh.client.inject`), S4 Cache (every `summary.json` parses) — and a non-zero
+  exit when any fails. On 2025-10-25 a restart came back with the plugin
+  *silently absent*: routes 404 and no `vsp_*` tools, while `git status` was clean
+  and all 94 tests passed. That is an old generation, not a code fault. A session
+  started **before** the restart keeps the tool list it began with, so a fresh
+  session is part of the recovery, not an afterthought.
 - **Tool output is a wire format (ADR-0008).** The Harness validates a tool body
   with `snapshotJsonValue`: an own property holding `undefined` fails the whole
   call, while `JSON.stringify` drops it — so a cached file and a route can look
@@ -263,7 +273,8 @@ A cold context should be able to start without re-deriving anything:
    (12 contract + 75 SDD across SDD-0001..0008).
 3. Confirm the live Host is current:
    `curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:3080/dsh-bili-summary/transcript?videoId=BV1ZRbe6eENh_p8'`
-   must print `200`.
+   must print `200`. Prefer `npm run selfcheck` (SDD-0010), which covers the
+   Host generation, the tool list, the sidebar tab and the cache in one run.
 4. Pick work from §4. Code reading order: `service.mjs` (`open`,
    `transcriptText`, `runJob`, `saveSummary`), then `bili.mjs` (`parsePages`,
    `cacheKey`, `pageFromCacheKey`), then `tools.mjs`/`routes.mjs` (both go
@@ -283,9 +294,9 @@ npm test          # 94 offline tests today (12 contract + 82 SDD)
 npm run check:docs # documentation only: links, anchors, README pair parity
 ```
 
-Then reinstall the bundle, toggle the row, restart DSH, and confirm with
-`cordis_inspect_query` that `sidebar.right.pane.tab` still has
-`bili-video-summary-panel` and that `Tool.listTools` lists the four `vsp_*`
-tools;
-`curl 'http://127.0.0.1:3080/dsh-bili-summary/transcript?videoId=BV1ZRbe6eENh_p8'`
-must answer `200` with `page: 8`.
+Then reinstall the bundle, toggle the row, restart DSH, and run
+`npm run selfcheck` (SDD-0010) — all four surfaces must pass. For the two
+surfaces a script cannot see without the Harness, `cordis_inspect_query` must
+show `sidebar.right.pane.tab` still holding `bili-video-summary-panel`, and
+`Tool.listTools` must list the four `vsp_*` names — in a session started
+**after** the restart.

@@ -1,0 +1,104 @@
+# SDD-0010 — A restart must be verifiable in one command
+
+Status: Draft
+Date: 2025-10-25
+Related: SDD-0003 (the `/transcript` route used as the generation probe),
+ADR-0004 (`ctx.webServer` routes), HANDOVER §8 (§5 trap: a running Host keeps
+the module generation it booted with)
+
+## 1. Problem
+
+On 2025-10-25 an operator restarted DSH and asked the agent to continue. The
+plugin was **silently absent**: `/dsh-bili-summary/status` and `/transcript` both
+answered **404**, and the agent's tool list held none of the four `vsp_*` tools.
+Nothing about the plugin had changed — `git status` was clean at `a020dce`,
+`npm run check` passed and `npm test` was 94/94.
+
+Diagnosing this took several steps that were each written down somewhere, but in
+different places and with different wording: the 404-means-old-generation rule
+(HANDOVER §5), the `/transcript` generation probe (§10), the release checklist's
+"toggle the row, restart, then check three surfaces" (§12), and the tool-list
+check in `AGENTS.md`. An agent resuming with a cold context had to assemble the
+checklist by hand, and only after a summarising task had already been started
+did it discover the tools were missing. The same question also had no single
+answer: *is the plugin actually live right now?*
+
+## 2. Goals
+
+- **G1** One command answers "is the plugin live in the running Host, and is the
+  on-disk cache intact", without paging the Plugin Manager.
+- **G2** The command distinguishes the four surfaces that can independently be
+  wrong: the HTTP generation, the four agent tools, the sidebar tab, and the
+  cache.
+- **G3** It runs on the operator's machine with Node only — no dependency on the
+  plugin's Python environment — and exits non-zero when the Host is not current.
+- **G4** The four-surface check is documented once, in HANDOVER, and the other
+  documents point at it instead of restating it.
+
+## 3. Non-goals
+
+- Restarting DSH or toggling the bundle row on the operator's behalf. Activation
+  is the operator's action; the tool only reports.
+- A new HTTP route. A self-check route would itself be served by the very
+  generation being questioned, so it proves nothing (and the plugin's routes are
+  contract surface, not a diagnostics API).
+- Changing tool behaviour, the panel, or the cache format.
+
+## 4. Behaviour
+
+`npm run selfcheck` (equivalently `node tools/selfcheck.mjs`) prints one line per
+surface and a summary, then exits 0 or 1.
+
+### 4.1 Surfaces
+
+| # | Surface | Passes when |
+|---|---|---|
+| S1 | Host generation | `GET ${BASE}/status?input=BV1ZRbe6eENh` answers 200 with `totalPages: 13` |
+| S2 | Agent tools | `${DSH_PROFILE_DIR}/cordis.patch.yml` carries a `bili-video-summary-panel` bundle row without `disabled: true`, and the four `vsp_*` names are what the bundle registers (read from `tools.mjs` `TOOL_NAMES`) |
+| S3 | Sidebar tab | `package.json` `dsh.client.inject` still names the two sidebar packages |
+| S4 | Cache | the cache root exists and every `videos/*/summary.json` parses as JSON |
+
+`BASE` defaults to `http://127.0.0.1:3080/dsh-bili-summary` and can be
+overridden with `VSP_SELFCHECK_BASE`; the cache root defaults to
+`$DSH_HOME/bili-summary-panel` or `~/.dsh/bili-summary-panel`, overridable with
+`VSP_CACHE_DIR`.
+
+A 404, a connection error and a wrong `totalPages` all fail S1 with different
+remediation text: 404 means an old Host generation ("restart DSH"), a connection
+error means the Host is not running.
+
+### 4.2 What a pass does and does not prove
+
+S1 proves the HTTP half of the current generation is live. It cannot prove the
+agent tool list of a *given session*: a session started before the restart keeps
+the tool list it began with, so the operator must start a fresh session after
+minting a new generation. The self-check therefore reports S2 as configuration
+truth, and says so.
+
+## 5. Acceptance criteria
+
+| ID | Criterion |
+|---|---|
+| A1 | `npm run selfcheck` exists in `package.json` and runs `node tools/selfcheck.mjs`. |
+| A2 | S1 fails with "restart DSH" text on HTTP 404, with "not running" text on a connection error, and passes only when `totalPages` equals the expected value. |
+| A3 | S2 fails when the profile row is missing or carries `disabled: true`, and passes for the current profile layout. |
+| A4 | S2 expects exactly the four names in `TOOL_NAMES`, so a rename in `tools.mjs` cannot silently pass. |
+| A5 | S3 fails when either sidebar injection is removed from `package.json`. |
+| A6 | S4 fails on a malformed `summary.json` and passes on the real cache layout. |
+| A7 | The process exit code is 1 when any surface fails and 0 when all pass. |
+| A8 | HANDOVER §5 names the single command, and §11/§12 point at it rather than restating the checks. |
+
+## 6. Risks
+
+- **R1 — a stale expected value.** `totalPages: 13` describes the live course
+  `BV1ZRbe6eENh`; if that video changes, S1 fails for the right reason (the
+  probe answered) but names a stale expectation. The output prints the observed
+  value so the fix is obvious.
+- **R2 — a green self-check with a stale agent session.** Covered in §4.2: the
+  tool list belongs to a session, so the check reports configuration truth only.
+
+## 7. Acceptance record
+
+Not yet accepted: the executable specification
+(`test/sdd-post-restart-selfcheck.test.mjs`) is written first and is expected to
+fail until `tools/selfcheck.mjs` exists.
