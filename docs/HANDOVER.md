@@ -54,7 +54,7 @@ curl -s 'http://127.0.0.1:3080/dsh-bili-summary/status?input=BV1ZRbe6eENh'
 | Local transcription (faster-whisper) | shipped and **verified on real 27-minute audio**: P9 produced 176 cues at `source: asr` covering 99.9 % of the Part, with the prepared WAV measuring 1653.1 s against a 1654 s `pageDuration` | SDD-0002, SDD-0003 G4 |
 | Multi-Part videos | **shipped and exercised on real data**: four Parts of one course are cached independently (`BV…`, `_p8`, `_p9`, `_p12`) and `/status` reports them | SDD-0003, SDD-0004 |
 | Part identity round trips | **fixed** (field bug: picking P12 then 开始转写 snapped back to P1 and looked dead) | SDD-0004 |
-| Agent-written summaries | shipped and **verified end to end**: 9 summaries exist on disk, written 2026-10-23 → 10-25, including multi-Part (`BV1ZRbe6eENh` P1/P3/P8/P11) and single-Part videos. P3 was produced through the panel's 让 Agent 总结 and is the end-to-end proof. P8's chapter times were hand-corrected after SDD-0006 | SDD-0005, SDD-0006, SDD-0008 |
+| Agent-written summaries | shipped and **verified end to end**: 9 summaries exist on disk, including multi-Part (`BV1ZRbe6eENh` P1/P3/P8/P11) and single-Part videos. In a batch of four sessions — three on one afternoon (2026-10-24, ~13:02–13:52) and the fourth the next morning (10-25 02:35), under 26 h apart — every one produced a summary; P3 came through the panel's 让 Agent 总结. One session hit the agent-side failure recorded in SDD-0008 and recovered on retry. P8's chapter times were hand-corrected after SDD-0006 | SDD-0005, SDD-0006, SDD-0008 |
 | Chapter time precision | **fixed**: `saveSummary` keeps cue precision (`186.12`, not `186`) | SDD-0006 |
 | Tool payloads are lossless JSON | **fixed and live**: `jsonSafe()` wraps every tool body; live `/transcript` returns no `undefined` keys | SDD-0005, ADR-0008 |
 | `vsp_transcript` oversize payload | **fixed**: ≤ `maxCues` (default 400, cap 2000) with a `nextStart` cursor | SDD-0003 G3 / A4 |
@@ -69,9 +69,10 @@ curl -s 'http://127.0.0.1:3080/dsh-bili-summary/status?input=BV1ZRbe6eENh'
 1. **Manual, user-owned — what is left.**
    - Both themes and the 分P selector have been looked at by the user (verified
      2026-10-24); re-check only if the panel's CSS changes.
-   - **让 Agent 总结** now works end to end; four sessions were run, one of which
-     hit the agent-side `program completion` failure recorded in SDD-0008 and
-     recovered on retry.
+   - **让 Agent 总结** now works end to end: four sessions in one overnight batch
+     (three on 2026-10-24 afternoon, one on 10-25 morning, under 26 h apart), all
+     producing summaries. One hit the agent-side `program completion` failure
+     recorded in SDD-0008 and recovered on retry.
 2. **P1's stored summary still has rounded chapter starts** (`0, 300, …`): it was
    written before SDD-0006. Re-run the agent, or apply the same correction P8
    received. No code migrates old summaries (SDD-0006 §5) — P8 was fixed by hand.
