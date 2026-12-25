@@ -26,9 +26,12 @@ registry; treat this file as the maintenance contract.
 | `tools.mjs` | Agent surface | Thin wrappers over `Service`; schemas must satisfy the Harness subset. |
 | `routes.mjs` | Panel surface | Thin wrappers over `Service`; JSON only. |
 | `client.js` | Browser half | Rendering and polling only. No pipeline logic, no Harness Client imports. |
+| `cordis.patch.yml` | Bundle patch | `insert` row for the Host half; declared by `package.json` `dsh.bundle.patch`. |
+| `locale/en.json`, `locale/zh.json` | Display metadata | `meta.title` and `meta.description` read by Plugin Manager without activating the bundle; keep both locales parallel. |
+| `icon.svg` | Bundle icon | 36×36 self-contained SVG, transparent margins, no tile/background. Exported as `./icon`. |
 | `transcribe-source.mjs` | Python worker string | Keep identical to `transcribe.py`. |
 | `test/` | Offline tests | No network, no `ffmpeg`, no Python; stub `fetch` and the worker. `sdd-*.test.mjs` names tests after the SDD criterion ids (`A1`, `A2`, …). |
-| `tools/check-docs.mjs` | Doc checks | Link/anchor resolution and README pair parity; run by `npm run check`. |
+| `tools/check-docs.mjs` | Doc & manifest checks | Link/anchor resolution, README pair parity, and the DSH bundle manifest contract; run by `npm run check`. |
 | `tools/selfcheck.mjs` | Post-restart check | `npm run selfcheck`: four surfaces, non-zero exit on failure (SDD-0010). |
 
 ## Working rules
@@ -63,7 +66,7 @@ registry; treat this file as the maintenance contract.
 ## Before you commit
 
 ```bash
-npm run check     # syntax of every JS file + documentation links
+npm run check     # syntax of every JS file + doc links, README parity, DSH bundle manifest
 npm test          # 108 offline tests (12 contract + 96 SDD)
 ```
 

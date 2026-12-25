@@ -87,12 +87,61 @@ export async function checkReadmeParity() {
   return { ok: problems.length === 0, headings: en.length, problems };
 }
 
+/**
+ * DSH bundle display contract: patch declaration, exported resources, localized
+ * display metadata, a 36x36 icon and a complete `files` list. Plugin Manager
+ * reads these without activating the plugin, so a missing export or locale
+ * silently degrades the row to its package name and default artwork.
+ *
+ * @returns {Promise<{ checked: number, problems: string[] }>}
+ */
+export async function checkManifest() {
+  const problems = [];
+  let checked = 0;
+  const pkg = JSON.parse(await readFile(resolve(ROOT, 'package.json'), 'utf8'));
+  const exportsMap = pkg.exports ?? {};
+  check('dsh.bundle.patch', pkg.dsh?.bundle?.patch === './cordis.patch.yml');
+  check('cordis.patch.yml exists', existsSync(resolve(ROOT, 'cordis.patch.yml')));
+  for (const key of ['.', './client', './cordis.patch.yml', './locale/*.json', './icon', './package.json']) {
+    check(`exports["${key}"]`, typeof exportsMap[key] === 'string' && existsSync(resolve(ROOT, exportsMap[key].replace(/\*/g, 'en'))));
+  }
+  for (const locale of ['en', 'zh']) {
+    const file = `locale/${locale}.json`;
+    const path = resolve(ROOT, file);
+    check(`${file} exists`, existsSync(path));
+    if (!existsSync(path)) continue;
+    const meta = JSON.parse(await readFile(path, 'utf8'))?.meta ?? {};
+    check(`${file} meta.title`, typeof meta.title === 'string' && meta.title.trim().length > 0);
+    check(`${file} meta.description`, typeof meta.description === 'string' && meta.description.trim().length > 0);
+  }
+  const icon = resolve(ROOT, pkg.icon ?? exportsMap['./icon'] ?? '');
+  check('icon.svg exists', existsSync(icon));
+  if (existsSync(icon)) {
+    const svg = await readFile(icon, 'utf8');
+    check('icon is 36x36 with viewBox 0 0 36 36',
+      /width="36"/.test(svg) && /height="36"/.test(svg) && /viewBox="0 0 36 36"/.test(svg));
+    check('icon is self-contained SVG', /<svg\b/.test(svg) && !/<(script|style|image|foreignObject)\b|on\w+=/i.test(svg));
+  }
+  const files = new Set(pkg.files ?? []);
+  for (const entry of ['cordis.patch.yml', 'icon.svg', 'locale/*.json', 'docs', 'LICENSE', 'index.mjs', 'client.js']) {
+    check(`files includes ${entry}`, files.has(entry));
+  }
+  return { checked, problems };
+
+  function check(label, ok) {
+    checked += 1;
+    if (!ok) problems.push(`manifest: ${label}`);
+  }
+}
+
 // CLI entry point: `node tools/check-docs.mjs`
 if (process.argv[1] && process.argv[1].endsWith('check-docs.mjs')) {
   const links = await checkLinks();
   const parity = await checkReadmeParity();
-  for (const problem of [...links.problems, ...parity.problems]) console.log('✖', problem);
+  const manifest = await checkManifest();
+  for (const problem of [...links.problems, ...parity.problems, ...manifest.problems]) console.log('✖', problem);
   console.log(`links: ${links.checked} checked, ${links.problems.length} broken`);
   console.log(`README parity: ${parity.ok ? 'ok' : 'MISMATCH'} (${parity.headings} headings)`);
-  process.exit(links.problems.length || parity.problems.length ? 1 : 0);
+  console.log(`DSH bundle manifest: ${manifest.checked} checked, ${manifest.problems.length} problems`);
+  process.exit(links.problems.length || parity.problems.length || manifest.problems.length ? 1 : 0);
 }

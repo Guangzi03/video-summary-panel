@@ -58,7 +58,7 @@ Host service. Read `README.md` for the route, cache and tool contracts, and
 ## Verify before reporting done
 
 ```bash
-npm run check                 # node --check on every JS file, then tools/check-docs.mjs
+npm run check                 # node --check on every JS file, then tools/check-docs.mjs (links, README parity, bundle manifest)
 npm test                      # offline tests (108 today: 12 contract + 96 SDD)
 npm run selfcheck             # Host changes only: four live surfaces (SDD-0010)
 ```

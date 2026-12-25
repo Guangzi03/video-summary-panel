@@ -47,6 +47,8 @@ dsh plugin --profile web add link:/absolute/path/to/video-summary-panel
 
 Restart the Harness after the first install: the tab type and the Host routes are both instantaneous-startup contributions. `plugin_manager` `install_bundle` with the package directory as `target` performs the same steps; the bundle declares one dependency, `mediabunny` (pinned `1.62.0`).
 
+Plugin Manager reads the localized title, description and icon from `locale/en.json`, `locale/zh.json` and `icon.svg` without activating the bundle; `npm run check` verifies these exports, the `files` list, the JavaScript syntax and the documentation links.
+
 The plugin does not assume where the Harness is installed. A profile bundle is not a dependency of the Harness packages, so the packages it needs at run time (`defineTool`, `undici`) are located by discovery — from the running `Context`, `DSH_INSTALL_ROOT`, `DSH_PROFILE_DIR`, the plugin directory, the running entry point, and the `dsh` executable on `PATH` — never from a fixed path (ADR-0009).
 
 After any restart, confirm the plugin is live in one command (SDD-0010):

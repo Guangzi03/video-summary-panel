@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Bilibili video summary",
+    "description": "Adds a Bilibili summary tab to the right sidebar and four vsp_* agent tools over one service. Paste a BV id or link, use uploaded subtitles or transcribe local audio with faster-whisper, then read a timed summary, click cues to seek the embedded player, ask follow-up questions, and export Markdown. Local transcription needs ffmpeg and a Python venv with faster-whisper (first run downloads the model); Bilibili audio often requires cookies.txt."
+  }
+}

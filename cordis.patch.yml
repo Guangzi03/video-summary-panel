@@ -1,3 +1,13 @@
+# ============================================================================
+# bili-video-summary-panel — DSH bundle patch
+# ============================================================================
+# Mounts the Host half (tab routes + four vsp_* tools) into the web profile.
+# The Client half is injected via package.json's `dsh.client` declaration.
+#
+# Installation:
+#   dsh plugin --profile web add link:/absolute/path/to/video-summary-panel
+# ============================================================================
+
 - insert:
     - id: bili-video-summary-panel
       name: bili-video-summary-panel

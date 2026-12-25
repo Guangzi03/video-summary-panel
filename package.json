@@ -4,23 +4,47 @@
   "private": true,
   "type": "module",
   "description": "B站视频总结面板：右侧栏标签页，官方字幕或本机 faster-whisper 转写，带时间戳的可点击总结、站内播放、追问与 Markdown 导出",
+  "license": "MIT",
   "main": "./index.mjs",
   "scripts": {
-    "test": "node --test test/",
+    "test": "node --test test/*.test.mjs",
     "selfcheck": "node tools/selfcheck.mjs",
-    "check": "node --check index.mjs && node --check service.mjs && node --check tools.mjs && node --check routes.mjs && node --check bili.mjs && node --check audio.mjs && node --check python.mjs && node --check proxy.mjs && node --check client.js && node --check tools/check-docs.mjs && node --check tools/selfcheck.mjs",
+    "check": "node --check index.mjs && node --check service.mjs && node --check tools.mjs && node --check routes.mjs && node --check bili.mjs && node --check audio.mjs && node --check python.mjs && node --check proxy.mjs && node --check transcribe-source.mjs && node --check client.js && node --check tools/check-docs.mjs && node --check tools/selfcheck.mjs && npm run check:docs",
     "check:docs": "node tools/check-docs.mjs"
   },
   "exports": {
     ".": "./index.mjs",
     "./client": "./client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
     "./package.json": "./package.json"
   },
+  "files": [
+    "index.mjs",
+    "service.mjs",
+    "routes.mjs",
+    "tools.mjs",
+    "bili.mjs",
+    "audio.mjs",
+    "python.mjs",
+    "proxy.mjs",
+    "client.js",
+    "transcribe-source.mjs",
+    "transcribe.py",
+    "cordis.patch.yml",
+    "icon.svg",
+    "locale/*.json",
+    "docs",
+    "tools",
+    "README.md",
+    "README.zh.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "AGENTS.md",
+    "CONTRIBUTING.md"
+  ],
   "icon": "./icon.svg",
-  "meta": {
-    "title": "B站视频总结",
-    "description": "右侧栏「B站总结」：粘贴链接，读官方字幕或用本机 faster-whisper 转写，看带时间戳的总结、点字幕跳转、站内播放、追问与导出。"
-  },
   "dependencies": {
     "mediabunny": "1.62.0"
   },

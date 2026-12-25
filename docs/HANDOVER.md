@@ -27,6 +27,10 @@ service.
   DSH restarts.
 - Cache root: `~/.dsh/bili-summary-panel` (`config.json`, `videos/<BV>/`,
   `venv-py3/`, `models/`).
+- Bundle standard: display metadata is exported via `locale/en.json` and
+  `locale/zh.json`, the icon via `./icon` (`icon.svg`, 36×36), and the patch via
+  `./cordis.patch.yml`; `npm run check` verifies this manifest alongside syntax,
+  links and README parity.
 
 Read in this order: [`README.md`](../README.md) (contracts) →
 [`docs/adr/`](../docs/adr/README.md) (why) → [`docs/sdd/`](sdd/README.md)
@@ -37,7 +41,7 @@ agents).
 
 | Fact | Value / evidence |
 |---|---|
-| Node | v26.11.1 |
+| Node | v26.11.1 during phase 1; the current shell reports v22.22.2 (see §10 note on `npm test`) |
 | System Python | 3.14.8, `venv` works |
 | `ffmpeg` | present (`/usr/bin/ffmpeg`) |
 | Transcriber venv | `~/.dsh/bili-summary-panel/venv-py3`: **av 18.1.0 + faster-whisper 1.2.1** (rebuilt 2026-10-23 with the `av<19` pin) |
@@ -235,7 +239,9 @@ one before opening it:
 | `routes.mjs` | ~142 | The 11 HTTP routes under `/dsh-bili-summary` |
 | `transcribe-source.mjs` / `transcribe.py` | ~109 / 93 | The worker. **The Host runs the embedded string, not the file** |
 | `index.mjs` | ~37 | Host entry; provides `node:child_process` to `service.mjs` |
-| `tools/check-docs.mjs` | 98 | Documentation checks: links, anchors, README parity. Run by `npm run check` |
+| `locale/en.json`, `locale/zh.json` | 4 / 4 | `meta.title` and `meta.description` for Plugin Manager (DSH bundle standard) |
+| `icon.svg` | 6 | 36×36 self-contained bundle icon, exported as `./icon` |
+| `tools/check-docs.mjs` | 147 | Documentation checks: links, anchors, README parity, and the DSH bundle manifest contract. Run by `npm run check` |
 | `tools/selfcheck.mjs` | 196 | `npm run selfcheck`: four surfaces (Host generation, tool config, sidebar injection, cache) after a restart (SDD-0010) |
 
 Two invariants no test currently guards — check them by hand when touching them:
@@ -285,13 +291,15 @@ command catches the mechanical half:
 
 ```bash
 npm run check:docs      # node tools/check-docs.mjs
-# links: 79 checked, 0 broken
+# links: 85 checked, 0 broken
 # README parity: ok (26 headings)
+# DSH bundle manifest: 23 checked, 0 problems
 ```
 
-It fails (exit 1) on a broken relative link, a missing anchor, or a README pair
-whose heading structures diverge, and it names the file and target. The same
-checks are importable: `checkLinks()` and `checkReadmeParity()` in
+It fails (exit 1) on a broken relative link, a missing anchor, a README pair
+whose heading structures diverge, or a DSH bundle manifest violation, and it
+names the file and target. The same checks are importable: `checkLinks()`,
+`checkReadmeParity()` and `checkManifest()` in
 [`tools/check-docs.mjs`](../tools/check-docs.mjs).
 
 The half it cannot check is **whether a number still matches the machine**. For
@@ -308,6 +316,14 @@ any figure a document quotes, re-derive it:
 Every documentation bug found late in phase 1 was of the second kind: a stale
 test count, a stale Parts list, a file claimed unverified after it had been
 verified. When in doubt, ask the machine.
+
+**Shell note (2026-12-25):** the current shell has Node 22.22.2 rather than the
+phase-1 Node 26.11.1. `npm test` now passes `test/*.test.mjs` explicitly because
+`node --test test/` is rejected by v22. Under v22, 107 of 108 tests pass;
+`test/sdd-proxy.test.mjs` A9 fails with `fetch failed（UND_ERR_INVALID_ARG）`
+because the built-in `fetch` rejects the `ProxyAgent` dispatcher from the
+separately loaded `undici` package. That is a runner/version mismatch, not a
+regression in the proxy logic.
 
 ## 11. Where to resume
 
@@ -335,7 +351,7 @@ A cold context should be able to start without re-deriving anything:
 ## 12. Release checklist
 
 ```bash
-npm run check     # node --check every JS file + doc link/anchor checks
+npm run check     # node --check every JS file + doc links, README parity, bundle manifest
 npm test          # 108 offline tests today (12 contract + 96 SDD)
 npm run check:docs # documentation only: links, anchors, README pair parity
 ```

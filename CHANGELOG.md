@@ -11,6 +11,18 @@ and exercised on real videos; the offline suite is 108 tests. Nothing here is a
 release candidate yet — the plugin is installed from a local path into the user's
 `web` profile, not published.
 
+### Changed
+
+- **Aligned the bundle with the DSH plugin development standard.** Display
+  metadata now lives in exported `locale/en.json` and `locale/zh.json`
+  (`meta.title` / `meta.description`), with `./locale/*.json`, `./icon` and
+  `./cordis.patch.yml` declared in `exports` and a complete `files` list;
+  `icon.svg` was redrawn to the 36×36 self-contained, background-free icon
+  format. `tools/check-docs.mjs` now verifies this manifest contract, and
+  `npm run check` runs it alongside syntax and documentation checks.
+  `npm test` uses an explicit file glob so it works on Node 22 as well as 26.
+  Added an MIT `LICENSE` and declared it in `package.json`.
+
 ### Fixed
 
 - **The Host half could fail to load inside `apply`** (SDD-0009 correction).

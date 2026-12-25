@@ -47,6 +47,8 @@ dsh plugin --profile web add link:/绝对路径/video-summary-panel
 
 首次安装后需要重启 Harness：标签页类型与 Host 路由都是启动即生效的贡献。用 `plugin_manager` 的 `install_bundle`、以包目录为 `target` 也能完成同样的步骤；本 bundle 声明了一个依赖 `mediabunny`（锁定 `1.62.0`）。
 
+插件管理器无需激活 bundle 即可从 `locale/en.json`、`locale/zh.json` 与 `icon.svg` 读取本地化标题、描述和图标；`npm run check` 会校验这些导出、`files` 清单、JavaScript 语法与文档链接。
+
 插件不假设 Harness 安装在哪里。profile bundle 不是 Harness 各包的依赖，因此运行时需要的包（`defineTool`、`undici`）靠**发现**定位——依次来自运行中的 `Context`、`DSH_INSTALL_ROOT`、`DSH_PROFILE_DIR`、插件目录、运行入口，以及 `PATH` 上的 `dsh` 可执行文件——而不是某个固定路径（ADR-0009）。
 
 任何一次重启之后，用一条命令确认插件已生效（SDD-0010）：

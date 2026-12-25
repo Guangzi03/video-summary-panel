@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "B站视频总结",
+    "description": "在右侧栏新增「B站总结」标签页，并提供四个共用同一服务的 vsp_* Agent 工具。粘贴 BV 号或链接，读取 UP 主字幕或用本机 faster-whisper 转写，查看带时间戳的总结、点字幕跳转内嵌播放器、追问并导出 Markdown。本机转写需要 ffmpeg 与装有 faster-whisper 的 Python 虚拟环境（首次运行会下载模型）；B站音频通常需要 cookies.txt。"
+  }
+}
