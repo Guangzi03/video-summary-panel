@@ -1,9 +1,36 @@
+# Dependencies
+node_modules/
+
+# Packaging
+*.tgz
+
+# Python worker cache / virtualenvs
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Local verification and development scratch directories
 .npmcache/
 .npmchk/
 .verify/
 .repro/
 .testdata/
 .vendor/
-node_modules/
-*.tgz
+
+# User credentials and local settings — never commit
+cookies.txt
+config.json
+.env
+.env.*
+
+# Editor and OS metadata
 .DS_Store
+Thumbs.db
+.idea/
+.vscode/
