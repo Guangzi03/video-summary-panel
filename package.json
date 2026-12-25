@@ -5,6 +5,12 @@
   "type": "module",
   "description": "B站视频总结面板：右侧栏标签页，官方字幕或本机 faster-whisper 转写，带时间戳的可点击总结、站内播放、追问与 Markdown 导出",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Guangzi03/video-summary-panel.git"
+  },
+  "homepage": "https://github.com/Guangzi03/video-summary-panel#readme",
+  "bugs": "https://github.com/Guangzi03/video-summary-panel/issues",
   "main": "./index.mjs",
   "scripts": {
     "test": "node --test test/*.test.mjs",
